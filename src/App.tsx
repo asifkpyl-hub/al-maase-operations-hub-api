@@ -216,13 +216,14 @@ export default function App() {
       <button className={"nav-item " + (activeView === "overview" ? "selected" : "")} onClick={() => setActiveView("overview")}><Activity size={17}/> Overview</button>
       <button className={"nav-item " + (activeView === "tasks" ? "selected" : "")} onClick={() => setActiveView("tasks")}><ClipboardList size={17}/> Task Register</button>
       {(employee.role === "OWNER" || employee.role === "MD") && <>
+        <div className="nav-section"><div className="nav-caption">ADMINISTRATION</div></div>
         <button className={"nav-item " + (activeView === "employees" ? "selected" : "")} onClick={() => setActiveView("employees")}><span className="nav-dot"/> Employees</button>
         <button className={"nav-item " + (activeView === "departments" ? "selected" : "")} onClick={() => setActiveView("departments")}><span className="nav-dot"/> Departments</button>
       </>}
       <div className="sidebar-bottom"><div className="avatar">{employee.fullName.slice(0,1).toUpperCase()}</div><div className="profile-text"><strong>{employee.fullName}</strong><span>{employee.role}</span></div><button className="icon-button" title="Sign out" onClick={logout}><LogOut size={16}/></button></div>
     </aside>
     <main className="app-main">
-      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>Operations overview</h1><p>Welcome back, {employee.fullName.split(" ")[0]}.</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
+      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>{activeView === "overview" ? "Operations overview" : activeView === "tasks" ? "Task Register" : activeView === "employees" ? "Employee Register" : "Departments"}</h1><p>{activeView === "overview" ? "Welcome back, " + employee.fullName.split(" ")[0] + "." : activeView === "tasks" ? "Track responsibilities, priorities and delivery." : activeView === "employees" ? "Manage company users, roles and department access." : "View the company structure and team allocation."}</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
       {activeView === "overview" ? <>
       <section className="welcome-card"><div><span className="overline light">COMPANY WORKSPACE</span><h2>Your work, clearly in view.</h2><p>One place to manage responsibilities, priorities and delivery.</p></div><div className="welcome-art"><Activity size={38}/></div></section>
       <section className="metric-grid">
