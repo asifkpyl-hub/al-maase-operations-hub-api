@@ -1,0 +1,15 @@
+name = "al-maase-operations-hub-api"
+main = "worker/src/index.ts"
+compatibility_date = "2026-12-05"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "al-maase-operations-hub"
+database_id = "15973863-f4bc-40d6-bfdd-e812fa69f34a"
+migrations_dir = "migrations"
+
+[triggers]
+crons = ["0 3 * * 1", "0 4 1 * *"]
+
+[vars]
+ALLOWED_ORIGIN = "http://localhost:5173"
