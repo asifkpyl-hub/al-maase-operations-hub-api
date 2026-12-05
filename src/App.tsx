@@ -24,6 +24,16 @@ export default function App() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [ownerName, setOwnerName] = useState("");
   const [bootstrapSecret, setBootstrapSecret] = useState("");
+  const [activeView, setActiveView] = useState<"overview" | "tasks" | "employees" | "departments">("overview");
+  const [managedEmployees, setManagedEmployees] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [employeeFormOpen, setEmployeeFormOpen] = useState(false);
+  const [newEmployeeName, setNewEmployeeName] = useState("");
+  const [newEmployeeEmail, setNewEmployeeEmail] = useState("");
+  const [newEmployeePassword, setNewEmployeePassword] = useState("");
+  const [newEmployeeRole, setNewEmployeeRole] = useState("EXECUTIVE");
+  const [newEmployeeDepartment, setNewEmployeeDepartment] = useState("");
+  const [savingEmployee, setSavingEmployee] = useState(false);
 
   async function loadSession() {
     try {
@@ -55,7 +65,59 @@ export default function App() {
   }
 
   useEffect(() => { void loadSession(); }, []);
-  useEffect(() => { if (employee) void loadTasks(); }, [employee]);
+  async function loadAdministration() {
+    try {
+      const [departmentResponse, employeeResponse] = await Promise.all([
+        fetch("/api/departments", { credentials: "same-origin" }),
+        fetch("/api/employees", { credentials: "same-origin" })
+      ]);
+      if (!departmentResponse.ok) throw new Error("Departments could not be loaded.");
+      const departmentData = await departmentResponse.json();
+      setDepartments(departmentData.data || []);
+      if (employeeResponse.ok) {
+        const employeeData = await employeeResponse.json();
+        setManagedEmployees(employeeData.data || []);
+      }
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Company administration could not be loaded.");
+    }
+  }
+
+  async function addEmployee(e: FormEvent) {
+    e.preventDefault();
+    setNotice("");
+    setSavingEmployee(true);
+    try {
+      const response = await fetch("/api/employees", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          fullName: newEmployeeName,
+          email: newEmployeeEmail,
+          password: newEmployeePassword,
+          role: newEmployeeRole,
+          departmentId: newEmployeeDepartment || null
+        })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Employee account could not be created.");
+      setNewEmployeeName("");
+      setNewEmployeeEmail("");
+      setNewEmployeePassword("");
+      setNewEmployeeRole("EXECUTIVE");
+      setNewEmployeeDepartment("");
+      setEmployeeFormOpen(false);
+      setNotice("Employee account created successfully.");
+      await loadAdministration();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Employee account could not be created.");
+    } finally {
+      setSavingEmployee(false);
+    }
+  }
+
+  useEffect(() => { if (employee) { void loadTasks(); if (employee.role === "OWNER" || employee.role === "MD") void loadAdministration(); } }, [employee]);
 
   async function login(e: FormEvent) {
     e.preventDefault();
@@ -151,14 +213,17 @@ export default function App() {
     <aside className="app-sidebar">
       <div className="app-brand"><div className="sidebar-logo-panel"><BrandLogo compact /></div><span className="app-brand-caption">OPERATIONS HUB</span></div>
       <div className="nav-caption">WORKSPACE</div>
-      <div className="nav-item selected"><Activity size={17}/> Overview</div>
-      <div className="nav-item"><ClipboardList size={17}/> Task Register</div>
-      <div className="nav-item disabled"><span className="nav-dot"/> Employees <small>Next</small></div>
-      <div className="nav-item disabled"><span className="nav-dot"/> Clients <small>Next</small></div>
+      <button className={"nav-item " + (activeView === "overview" ? "selected" : "")} onClick={() => setActiveView("overview")}><Activity size={17}/> Overview</button>
+      <button className={"nav-item " + (activeView === "tasks" ? "selected" : "")} onClick={() => setActiveView("tasks")}><ClipboardList size={17}/> Task Register</button>
+      {(employee.role === "OWNER" || employee.role === "MD") && <>
+        <button className={"nav-item " + (activeView === "employees" ? "selected" : "")} onClick={() => setActiveView("employees")}><span className="nav-dot"/> Employees</button>
+        <button className={"nav-item " + (activeView === "departments" ? "selected" : "")} onClick={() => setActiveView("departments")}><span className="nav-dot"/> Departments</button>
+      </>}
       <div className="sidebar-bottom"><div className="avatar">{employee.fullName.slice(0,1).toUpperCase()}</div><div className="profile-text"><strong>{employee.fullName}</strong><span>{employee.role}</span></div><button className="icon-button" title="Sign out" onClick={logout}><LogOut size={16}/></button></div>
     </aside>
     <main className="app-main">
       <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>Operations overview</h1><p>Welcome back, {employee.fullName.split(" ")[0]}.</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
+      {activeView === "overview" ? <>
       <section className="welcome-card"><div><span className="overline light">COMPANY WORKSPACE</span><h2>Your work, clearly in view.</h2><p>One place to manage responsibilities, priorities and delivery.</p></div><div className="welcome-art"><Activity size={38}/></div></section>
       <section className="metric-grid">
         <article className="metric-card"><span className="metric-icon"><ClipboardList size={18}/></span><span>Open tasks</span><strong>{open}</strong><small>Active work items</small></article>
@@ -171,7 +236,34 @@ export default function App() {
         <div className="content-heading"><div><h3>Recent tasks</h3><p>Live records from the company database.</p></div><span className="live-pill">LIVE DATABASE</span></div>
         {tasks.length ? <div className="task-list">{tasks.slice(0,8).map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>Your company task register is connected and ready for its first task.</p></div>}
       </section>
-      <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Employee administration, department permissions and task workflows are the next implementation stage.</span></div>
+      <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Company records are stored in the AL MAASE database.</span></div>
+      </> : activeView === "employees" ? <section className="content-card admin-page">
+        <div className="content-heading"><div><h3>Employee register</h3><p>Create and review company user accounts and access roles.</p></div><button className="primary-action" onClick={() => setEmployeeFormOpen(v => !v)}>{employeeFormOpen ? "Close form" : "＋ Add employee"}</button></div>
+        {notice && <div className="admin-notice">{notice}</div>}
+        {employeeFormOpen && <form className="employee-form" onSubmit={addEmployee}>
+          <div className="form-grid">
+            <label>Full name<input required value={newEmployeeName} onChange={e => setNewEmployeeName(e.target.value)} placeholder="Employee full name"/></label>
+            <label>Company email<input required type="email" value={newEmployeeEmail} onChange={e => setNewEmployeeEmail(e.target.value)} placeholder="name@almaase.com"/></label>
+            <label>Temporary password<input required type="password" minLength={12} value={newEmployeePassword} onChange={e => setNewEmployeePassword(e.target.value)} placeholder="Minimum 12 characters"/></label>
+            <label>Role<select value={newEmployeeRole} onChange={e => setNewEmployeeRole(e.target.value)}><option value="MD">MD</option><option value="MANAGER">Department Manager</option><option value="EXECUTIVE">Executive</option></select></label>
+            <label>Department<select value={newEmployeeDepartment} onChange={e => setNewEmployeeDepartment(e.target.value)} required={newEmployeeRole !== "MD"}><option value="">Select department</option>{departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          </div>
+          <p className="form-hint">Passwords are securely hashed. Share the temporary password with the employee through a private channel.</p>
+          <button className="primary-action" type="submit" disabled={savingEmployee}>{savingEmployee ? "Creating account…" : "Create employee account"}</button>
+        </form>}
+        <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Employee</th><th>Email</th><th>Department</th><th>Role</th><th>Status</th></tr></thead><tbody>
+          {managedEmployees.map(person => <tr key={person.id}><td>{person.full_name}</td><td>{person.email}</td><td>{person.department_name || "Company-wide"}</td><td>{person.role}</td><td><span className={person.is_active ? "employee-active" : "employee-inactive"}>{person.is_active ? "Active" : "Inactive"}</span></td></tr>)}
+          {!managedEmployees.length && <tr><td colSpan={5} className="table-empty">No employee accounts found.</td></tr>}
+        </tbody></table></div>
+        <p className="form-hint">Owner accounts are not created here. Use this page for MD, department manager and executive accounts.</p>
+      </section> : activeView === "departments" ? <section className="content-card admin-page">
+        <div className="content-heading"><div><h3>Departments</h3><p>Company departments configured in the database.</p></div><span className="live-pill">LIVE DATABASE</span></div>
+        <div className="department-grid">{departments.map((department, index) => <article className="department-card" key={department.id}><span className="department-number">0{index + 1}</span><h4>{department.name}</h4><p>{managedEmployees.filter(person => person.department_id === department.id).length} team members</p></article>)}</div>
+        <p className="form-hint">Department names are currently fixed to the approved company structure to keep reporting consistent.</p>
+      </section> : <section className="content-card admin-page">
+        <div className="content-heading"><div><h3>Task Register</h3><p>Task creation and assignment will be enabled in the next workflow stage.</p></div><span className="live-pill">DATABASE CONNECTED</span></div>
+        {tasks.length ? <div className="task-list">{tasks.map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>The task register is connected. Task creation is the next workflow stage.</p></div>}
+      </section>}
     </main>
   </div>;
 }
