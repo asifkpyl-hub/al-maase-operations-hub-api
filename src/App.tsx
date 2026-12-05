@@ -6,6 +6,18 @@ type Task = { id: string; title: string; category: string; department_id: string
 
 const API = "";
 
+function BrandLogo({ compact = false }: { compact?: boolean }) {
+  return <svg className={compact ? "brand-logo compact" : "brand-logo"} viewBox="0 0 560 112" role="img" aria-label="Al Maase Audit and Business Solutions — The Complete Business Solutions">
+    <g transform="translate(2 5)">
+      <path d="M4 101 24 22Q29 3 43 3q12 0 19 14l31 57 32-57q7-14 20-14 14 0 19 19l20 79h-40l-9-43-25 43H83L58 58l-10 43Z" fill="#174b4d"/>
+      <path d="m132 101 49-83q7-13 19-13 12 0 20 13l49 83h-45l-25-43-24 43Z" fill="#b18445"/>
+    </g>
+    <text x="292" y="58" fill="#174b4d" fontFamily="Arial, sans-serif" fontSize="53" fontWeight="800" letterSpacing="2">AL MAASE</text>
+    <text x="294" y="84" fill="#b18445" fontFamily="Arial, sans-serif" fontSize="17" fontWeight="700" letterSpacing="3">AUDIT &amp; BUSINESS SOLUTIONS</text>
+    <text x="14" y="108" fill="#777777" fontFamily="Georgia, serif" fontSize="12" letterSpacing="3.5">THE COMPLETE BUSINESS SOLUTIONS</text>
+  </svg>;
+}
+
 export default function App() {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -76,14 +88,14 @@ export default function App() {
 
   if (!employee) return <main className="login-screen">
     <section className="login-brand">
-      <div className="brand-symbol">AM</div>
-      <div className="brand-wordmark"><strong>AL MAASE</strong><span>OPERATIONS HUB</span></div>
+      <div className="login-logo-panel"><BrandLogo /></div>
+      <div className="brand-wordmark"><span>OPERATIONS HUB</span></div>
       <div className="login-message"><span className="overline">ONE WORKSPACE. CLEAR ACCOUNTABILITY.</span><h1>Bring every task<br/>into focus.</h1><p>A secure workspace for teams, deadlines and delivery across AL MAASE.</p></div>
       <div className="login-foot"><ShieldCheck size={16}/> Private company workspace</div>
     </section>
     <section className="login-panel">
       <form className="login-card" onSubmit={login}>
-        <div className="mobile-brand"><div className="brand-symbol">AM</div><strong>AL MAASE</strong></div>
+        <div className="mobile-brand"><div className="login-logo-panel"><BrandLogo /></div></div>
         <span className="overline">TEAM ACCESS</span>
         <h2>Welcome back</h2>
         <p className="muted">Sign in using your company account.</p>
@@ -105,7 +117,7 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className="app-sidebar">
-      <div className="app-brand"><div className="brand-symbol small">AM</div><div><strong>AL MAASE</strong><span>OPERATIONS HUB</span></div></div>
+      <div className="app-brand"><div className="sidebar-logo-panel"><BrandLogo compact /></div><span className="app-brand-caption">OPERATIONS HUB</span></div>
       <div className="nav-caption">WORKSPACE</div>
       <div className="nav-item selected"><Activity size={17}/> Overview</div>
       <div className="nav-item"><ClipboardList size={17}/> Task Register</div>
