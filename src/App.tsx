@@ -21,9 +21,17 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [setupRequired, setSetupRequired] = useState(false);
+  const [ownerName, setOwnerName] = useState("");
+  const [bootstrapSecret, setBootstrapSecret] = useState("");
 
   async function loadSession() {
     try {
+      const setupResponse = await fetch(API + "/api/auth/setup-status", { credentials: "same-origin" });
+      if (setupResponse.ok) {
+        const setupData = await setupResponse.json();
+        setSetupRequired(Boolean(setupData.setupRequired));
+      }
       const response = await fetch(API + "/api/auth/me", { credentials: "same-origin" });
       if (!response.ok) { setEmployee(null); return; }
       const data = await response.json();
@@ -71,6 +79,30 @@ export default function App() {
     }
   }
 
+  async function createOwner(e: FormEvent) {
+    e.preventDefault();
+    setError("");
+    setSubmitting(true);
+    try {
+      const response = await fetch(API + "/api/auth/bootstrap", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ bootstrapSecret, fullName: ownerName, email, password })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Initial setup failed.");
+      setEmployee(data.employee);
+      setSetupRequired(false);
+      setPassword("");
+      setBootstrapSecret("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Initial setup failed. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   async function logout() {
     await fetch(API + "/api/auth/logout", { method: "POST", credentials: "same-origin" });
     setEmployee(null);
@@ -88,19 +120,25 @@ export default function App() {
       <div className="login-foot"><ShieldCheck size={16}/> Private company workspace</div>
     </section>
     <section className="login-panel">
-      <form className="login-card" onSubmit={login}>
+      <form className="login-card" onSubmit={setupRequired ? createOwner : login}>
         <div className="mobile-brand"><div className="login-logo-panel"><BrandLogo /></div></div>
-        <span className="overline">TEAM ACCESS</span>
-        <h2>Welcome back</h2>
-        <p className="muted">Sign in using your company account.</p>
+        <span className="overline">{setupRequired ? "FIRST-TIME CONFIGURATION" : "TEAM ACCESS"}</span>
+        <h2>{setupRequired ? "Create owner account" : "Welcome back"}</h2>
+        <p className="muted">{setupRequired ? "Set up the first secure administrator account for AL MAASE." : "Sign in using your company account."}</p>
         {error && <div className="alert-error" role="alert">{error}</div>}
+        {setupRequired && <>
+          <label htmlFor="ownerName">Owner / MD full name</label>
+          <input id="ownerName" autoComplete="name" required value={ownerName} onChange={e => setOwnerName(e.target.value)} placeholder="Enter full name"/>
+          <label htmlFor="bootstrapSecret">One-time setup secret</label>
+          <input id="bootstrapSecret" type="password" autoComplete="off" required value={bootstrapSecret} onChange={e => setBootstrapSecret(e.target.value)} placeholder="Enter the secret configured in Cloudflare"/>
+        </>}
         <label htmlFor="email">Company email</label>
         <input id="email" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} placeholder="name@company.com"/>
         <label htmlFor="password">Password</label>
-        <input id="password" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} placeholder="Enter your password"/>
-        <button className="sign-in" type="submit" disabled={submitting}>{submitting ? "Signing in…" : "Sign in"} <ArrowRight size={17}/></button>
-        <div className="login-security"><ShieldCheck size={16}/><span>Your session is protected with a secure, HTTP-only sign-in cookie.</span></div>
-        <p className="help-line"><CircleHelp size={14}/> Need access? Contact your company administrator.</p>
+        <input id="password" type="password" autoComplete={setupRequired ? "new-password" : "current-password"} minLength={setupRequired ? 12 : undefined} required value={password} onChange={e => setPassword(e.target.value)} placeholder={setupRequired ? "Create a password (12+ characters)" : "Enter your password"}/>
+        <button className="sign-in" type="submit" disabled={submitting}>{submitting ? (setupRequired ? "Creating account…" : "Signing in…") : (setupRequired ? "Create owner account" : "Sign in")} <ArrowRight size={17}/></button>
+        <div className="login-security"><ShieldCheck size={16}/><span>{setupRequired ? "The first account receives Owner access. Setup can only be completed once." : "Your session is protected with a secure, HTTP-only sign-in cookie."}</span></div>
+        {!setupRequired && <p className="help-line"><CircleHelp size={14}/> Need access? Contact your company administrator.</p>}
       </form>
     </section>
   </main>;
