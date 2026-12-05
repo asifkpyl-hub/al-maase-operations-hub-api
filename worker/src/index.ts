@@ -105,7 +105,7 @@ export default {
         const password = body.password || "";
         const role = body.role || "";
         const departmentId = body.departmentId || null;
-        if (!fullName || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || password.length < 12) {
+        if (!fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 12) {
           return withCors(json({ error: "Enter a name, valid email, and password of at least 12 characters." }, 400), env);
         }
         if (!["MD", "MANAGER", "EXECUTIVE"].includes(role)) return withCors(json({ error: "Choose a valid employee role." }, 400), env);
