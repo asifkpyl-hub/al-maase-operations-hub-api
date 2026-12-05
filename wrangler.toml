@@ -8,6 +8,11 @@ database_name = "al-maase-operations-hub"
 database_id = "15973863-f4bc-40d6-bfdd-e812fa69f34a"
 migrations_dir = "migrations"
 
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
 [triggers]
 crons = ["0 3 * * 1", "0 4 1 * *"]
 
