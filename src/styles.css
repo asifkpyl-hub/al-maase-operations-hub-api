@@ -14,3 +14,67 @@
 .app-brand-caption{display:block;color:#a9c2b2;font-size:9px;letter-spacing:2px;margin:8px 2px 0}
 @media(max-width:900px){.app-brand{padding:0 0 30px}.sidebar-logo-panel{padding:4px}.app-brand-caption{font-size:7px;letter-spacing:1px;text-align:center}}
 @media(max-width:650px){.app-brand{display:flex;align-items:center;gap:8px;padding:0}.sidebar-logo-panel{width:160px}.app-brand-caption{display:none}.mobile-brand .login-logo-panel{width:min(100%,430px)}}
+
+/* Final brand sizing: show the complete supplied logo and make the app name clear */
+.sidebar-logo-panel{
+  width:100%;
+  max-width:100%;
+  min-width:0;
+  box-sizing:border-box;
+  padding:6px;
+  overflow:hidden;
+  background:#fff;
+  border-radius:9px;
+}
+.sidebar-logo-panel .brand-logo{
+  display:block;
+  width:100% !important;
+  max-width:100% !important;
+  height:auto !important;
+  object-fit:contain;
+  object-position:center;
+}
+.app-brand{
+  display:flex;
+  flex-direction:column;
+  align-items:stretch;
+  gap:10px;
+  width:100%;
+  min-width:0;
+  padding:0 2px 38px;
+}
+.app-brand-caption{
+  display:block;
+  width:100%;
+  color:#e3eee7;
+  font-size:15px !important;
+  font-weight:800;
+  line-height:1.25;
+  letter-spacing:2.1px;
+  text-align:center;
+  white-space:nowrap;
+}
+.login-logo-panel .brand-logo{
+  display:block;
+  width:100%;
+  max-width:100%;
+  height:auto;
+  object-fit:contain;
+}
+.login-brand .brand-wordmark span{
+  font-size:15px;
+  font-weight:800;
+  line-height:1.25;
+  letter-spacing:2.1px;
+  color:#e3eee7;
+}
+@media(max-width:900px){
+  .app-brand{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:0 0 30px}
+  .sidebar-logo-panel{width:100%;padding:4px}
+  .app-brand-caption{font-size:13px !important;letter-spacing:1.5px;text-align:center}
+}
+@media(max-width:650px){
+  .app-brand{display:flex;flex-direction:row;align-items:center;gap:9px;padding:0;width:auto}
+  .sidebar-logo-panel{width:150px;flex:0 0 150px;padding:4px}
+  .app-brand-caption{display:block;font-size:12px !important;letter-spacing:1px;text-align:left;white-space:normal}
+}
