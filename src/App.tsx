@@ -238,7 +238,7 @@ export default function App() {
       </section>
       <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Company records are stored in the AL MAASE database.</span></div>
       </> : activeView === "employees" ? <section className="content-card admin-page">
-        <div className="content-heading"><div><h3>Employee register</h3><p>Create and review company user accounts and access roles.</p></div><button className="primary-action" onClick={() => setEmployeeFormOpen(v => !v)}>{employeeFormOpen ? "Close form" : "＋ Add employee"}</button></div>
+        <div className="content-heading"><div><h3>Employee register</h3><p>Create and review company user accounts and access roles.</p></div>{employee.role === "OWNER" && <button className="primary-action" onClick={() => setEmployeeFormOpen(v => !v)}>{employeeFormOpen ? "Close form" : "＋ Add employee"}</button>}</div>
         {notice && <div className="admin-notice">{notice}</div>}
         {employeeFormOpen && <form className="employee-form" onSubmit={addEmployee}>
           <div className="form-grid">
