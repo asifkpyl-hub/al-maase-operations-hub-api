@@ -26,6 +26,11 @@ export default {
         return withCors(json({ ok: true, service: "al-maase-operations-hub-api" }), env);
       }
 
+      if (url.pathname === "/api/auth/setup-status" && request.method === "GET") {
+        const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM employees").first<{ total: number }>();
+        return withCors(json({ setupRequired: (count?.total || 0) === 0 }), env);
+      }
+
       if (url.pathname === "/api/auth/bootstrap" && request.method === "POST") {
         const body = await request.json() as { bootstrapSecret?: string; fullName?: string; email?: string; password?: string };
         if (!env.BOOTSTRAP_SECRET) return withCors(json({ error: "Bootstrap secret is not configured." }, 503), env);
