@@ -78,6 +78,54 @@ export default {
         return withCors(employee ? json({ employee: publicEmployee(employee) }) : json({ error: "Authentication required." }, 401), env);
       }
 
+      if (url.pathname === "/api/departments" && request.method === "GET") {
+        const employee = await authenticatedEmployee(request, env);
+        if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
+        const result = await env.DB.prepare("SELECT id,name FROM departments ORDER BY name").all();
+        return withCors(json({ data: result.results }), env);
+      }
+
+      if (url.pathname === "/api/employees" && request.method === "GET") {
+        const employee = await authenticatedEmployee(request, env);
+        if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
+        if (!["OWNER", "MD"].includes(employee.role)) return withCors(json({ error: "You do not have permission to view the employee register." }, 403), env);
+        const result = await env.DB.prepare(
+          "SELECT e.id,e.full_name,e.email,e.role,e.department_id,e.is_active,e.created_at,d.name AS department_name FROM employees e LEFT JOIN departments d ON d.id=e.department_id ORDER BY e.full_name"
+        ).all();
+        return withCors(json({ data: result.results }), env);
+      }
+
+      if (url.pathname === "/api/employees" && request.method === "POST") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        if (actor.role !== "OWNER") return withCors(json({ error: "Only the Owner can create employee accounts." }, 403), env);
+        const body = await request.json() as { fullName?: string; email?: string; password?: string; role?: string; departmentId?: string | null };
+        const fullName = (body.fullName || "").trim();
+        const email = (body.email || "").trim().toLowerCase();
+        const password = body.password || "";
+        const role = body.role || "";
+        const departmentId = body.departmentId || null;
+        if (!fullName || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || password.length < 12) {
+          return withCors(json({ error: "Enter a name, valid email, and password of at least 12 characters." }, 400), env);
+        }
+        if (!["MD", "MANAGER", "EXECUTIVE"].includes(role)) return withCors(json({ error: "Choose a valid employee role." }, 400), env);
+        if (role !== "MD" && !departmentId) return withCors(json({ error: "Select a department for managers and executives." }, 400), env);
+        if (departmentId) {
+          const department = await env.DB.prepare("SELECT id FROM departments WHERE id=?").bind(departmentId).first();
+          if (!department) return withCors(json({ error: "Selected department was not found." }, 400), env);
+        }
+        const existing = await env.DB.prepare("SELECT id FROM employees WHERE email=?").bind(email).first();
+        if (existing) return withCors(json({ error: "An employee with this email already exists." }, 409), env);
+        const id = "emp_" + crypto.randomUUID();
+        const salt = randomToken(16);
+        const hash = await passwordHash(password, salt, PBKDF2_ITERATIONS);
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO employees (id,full_name,email,role,department_id) VALUES (?,?,?,?,?)").bind(id, fullName, email, role, departmentId),
+          env.DB.prepare("INSERT INTO employee_credentials (employee_id,password_salt,password_hash,password_iterations) VALUES (?,?,?,?)").bind(id, salt, hash, PBKDF2_ITERATIONS)
+        ]);
+        return withCors(json({ ok: true, employee: { id, fullName, email, role, departmentId } }, 201), env);
+      }
+
       if (url.pathname === "/api/tasks" && request.method === "GET") {
         const employee = await authenticatedEmployee(request, env);
         if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
