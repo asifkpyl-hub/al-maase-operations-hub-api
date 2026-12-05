@@ -2,6 +2,7 @@ export interface Env {
   DB: D1Database;
   ALLOWED_ORIGIN?: string;
   BOOTSTRAP_SECRET?: string;
+  ASSETS?: { fetch(request: Request): Promise<Response> };
 }
 
 const SESSION_DAYS = 7;
@@ -82,6 +83,7 @@ export default {
         return withCors(json({ data: result.results }), env);
       }
 
+      if (env.ASSETS) return env.ASSETS.fetch(request);
       return withCors(json({ error: "Not found." }, 404), env);
     } catch (error) {
       return withCors(json({ error: "Request could not be completed." }, 500), env);
