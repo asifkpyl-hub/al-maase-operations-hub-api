@@ -88,7 +88,7 @@ export default {
       }
 
       // Operations extensions: notifications, templates, workload, calendar, recurring schedules and sales.
-      const extMatch = url.pathname.match(/^\/api\/extensions\/(notifications|templates|recurring|workload|calendar|sales)(?:\/([^/]+))?$/);
+      const extMatch = url.pathname.match(/^\/api\/extensions\/(notifications|calendar)(?:\/([^/]+))?$/);
       if (extMatch) {
         const actor = await authenticatedEmployee(request, env);
         if (!actor) return withCors(json({error:"Authentication required."},401),env);
