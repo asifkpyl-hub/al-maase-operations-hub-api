@@ -295,3 +295,43 @@
 @media(max-width:760px){
   .app-dialog-portal-panel{width:94vw!important;max-width:94vw!important;padding:18px!important}
 }
+
+
+/* Professional task-report PDF layout */
+@page{size:A4 landscape;margin:12mm}
+@media print{
+  html,body,#root{width:100%!important;min-height:0!important;background:#fff!important;color:#24372d!important}
+  body{font-family:'DM Sans',Arial,sans-serif!important;font-size:9pt!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
+  .app-sidebar,.main-header,.report-filters,.report-actions,.content-heading .live-pill{display:none!important}
+  .app-shell,.app-main{display:block!important;width:100%!important;max-width:none!important;min-width:0!important;padding:0!important;margin:0!important;overflow:visible!important}
+  .content-card{display:block!important;width:100%!important;border:0!important;border-radius:0!important;box-shadow:none!important;padding:0!important;margin:0!important;overflow:visible!important}
+  .print-brand{display:flex!important;align-items:center;gap:14px;padding:0 0 10px!important;margin:0 0 15px!important;border-bottom:2px solid #1d5a42!important;color:#174b36!important;font:800 16pt Manrope,Arial,sans-serif!important;letter-spacing:1.5px!important}
+  .print-brand img{display:block!important;width:auto!important;height:44px!important;max-width:190px!important;object-fit:contain!important}
+  .print-report>.content-heading{display:block!important;margin:0 0 12px!important;padding:0!important}
+  .print-report>.content-heading h3{font:800 17pt Manrope,Arial,sans-serif!important;color:#173d30!important;margin:0 0 4px!important}
+  .print-report>.content-heading p{font-size:8.5pt!important;color:#687a70!important;margin:0!important}
+  .report-results{display:block!important;margin-top:14px!important;break-inside:auto!important}
+  .report-results>.content-heading{display:flex!important;align-items:flex-end!important;justify-content:space-between!important;margin:0 0 8px!important;padding:0!important}
+  .report-results>.content-heading h3{font:700 11pt Manrope,Arial,sans-serif!important;color:#173d30!important;margin:0 0 3px!important}
+  .report-results>.content-heading p{font-size:8pt!important;color:#718278!important;margin:0!important}
+  .admin-table-wrap{display:block!important;width:100%!important;max-width:none!important;overflow:visible!important;border:0!important;border-radius:0!important;margin:0!important}
+  .print-report .admin-table{display:table!important;width:100%!important;min-width:0!important;table-layout:fixed!important;border-collapse:collapse!important;border-spacing:0!important;font-size:7.2pt!important;line-height:1.3!important}
+  .print-report .admin-table thead{display:table-header-group!important}
+  .print-report .admin-table tbody{display:table-row-group!important}
+  .print-report .admin-table tr{display:table-row!important;break-inside:avoid!important;page-break-inside:avoid!important}
+  .print-report .admin-table th,.print-report .admin-table td{display:table-cell!important;box-sizing:border-box!important;height:auto!important;min-height:0!important;padding:7px 6px!important;border:1px solid #d8e2dc!important;vertical-align:top!important;text-align:left!important;white-space:normal!important;overflow:visible!important;overflow-wrap:anywhere!important;word-break:normal!important}
+  .print-report .admin-table th{background:#eaf2ec!important;color:#244b38!important;font-size:7pt!important;font-weight:800!important;letter-spacing:.2px!important}
+  .print-report .admin-table td{color:#344b3d!important}
+  .print-report .admin-table tbody tr:nth-child(even){background:#f7faf8!important}
+  .print-report .admin-table th:nth-child(1),.print-report .admin-table td:nth-child(1){width:19%!important}
+  .print-report .admin-table th:nth-child(2),.print-report .admin-table td:nth-child(2){width:11%!important}
+  .print-report .admin-table th:nth-child(3),.print-report .admin-table td:nth-child(3){width:10%!important}
+  .print-report .admin-table th:nth-child(4),.print-report .admin-table td:nth-child(4){width:10%!important}
+  .print-report .admin-table th:nth-child(5),.print-report .admin-table td:nth-child(5){width:7%!important}
+  .print-report .admin-table th:nth-child(6),.print-report .admin-table td:nth-child(6){width:10%!important}
+  .print-report .admin-table th:nth-child(7),.print-report .admin-table td:nth-child(7){width:12%!important}
+  .print-report .admin-table th:nth-child(8),.print-report .admin-table td:nth-child(8){width:21%!important}
+  .print-report .admin-table td:nth-child(8){font-size:6.8pt!important;line-height:1.35!important}
+  .print-report .admin-table tbody tr:hover{background:inherit!important}
+  .print-report .table-empty{text-align:center!important;padding:14px!important}
+}
