@@ -240,12 +240,12 @@ export default function App() {
     <aside className="app-sidebar">
       <div className="app-brand"><div className="sidebar-logo-panel"><BrandLogo compact /></div><span className="app-brand-caption">OPERATIONS HUB</span></div>
       <div className="nav-caption">WORKSPACE</div>
-      <button className={"nav-item " + (activeView === "overview" ? "selected" : "")} onClick={() => setActiveView("overview")}><Activity size={17}/> Overview</button>
-      <button className={"nav-item " + (activeView === "tasks" ? "selected" : "")} onClick={() => setActiveView("tasks")}><ClipboardList size={17}/> Task Register</button>
+      <button className={"nav-item " + (activeView === "overview" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("overview"); }}><Activity size={17}/> Overview</button>
+      <button className={"nav-item " + (activeView === "tasks" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("tasks"); }}><ClipboardList size={17}/> Task Register</button>
       {(employee.role === "OWNER" || employee.role === "MD") && <>
         <div className="nav-section"><div className="nav-caption">ADMINISTRATION</div></div>
-        <button className={"nav-item " + (activeView === "employees" ? "selected" : "")} onClick={() => setActiveView("employees")}><span className="nav-dot"/> Employees</button>
-        <button className={"nav-item " + (activeView === "departments" ? "selected" : "")} onClick={() => setActiveView("departments")}><span className="nav-dot"/> Departments</button>
+        <button className={"nav-item " + (activeView === "employees" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("employees"); }}><span className="nav-dot"/> Employees</button>
+        <button className={"nav-item " + (activeView === "departments" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("departments"); }}><span className="nav-dot"/> Departments</button>
       </>}
       <div className="sidebar-bottom"><div className="avatar">{employee.fullName.slice(0,1).toUpperCase()}</div><div className="profile-text"><strong>{employee.fullName}</strong><span>{employee.role}</span></div><button className="icon-button" title="Sign out" onClick={logout}><LogOut size={16}/></button></div>
     </aside>
@@ -259,7 +259,6 @@ export default function App() {
         <article className="metric-card"><span className="metric-icon amber"><Clock3 size={18}/></span><span>In progress</span><strong>{inProgress}</strong><small>Currently being worked on</small></article>
         <article className="metric-card"><span className="metric-icon violet"><ShieldCheck size={18}/></span><span>Your access</span><strong className="access-value">{employee.role}</strong><small>Authenticated account</small></article>
       </section>
-      {notice && <div className="alert-error">{notice}</div>}
       <section className="content-card">
         <div className="content-heading"><div><h3>Recent tasks</h3><p>Live records from the company database.</p></div><span className="live-pill">LIVE DATABASE</span></div>
         {tasks.length ? <div className="task-list">{tasks.slice(0,8).map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>Your company task register is connected and ready for its first task.</p></div>}
@@ -267,7 +266,7 @@ export default function App() {
       <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Company records are stored in the AL MAASE database.</span></div>
       </> : activeView === "employees" ? <section className="content-card admin-page">
         <div className="content-heading"><div><h3>Employee register</h3><p>Create and review company user accounts and access roles.</p></div>{employee.role === "OWNER" && <button className="primary-action" onClick={() => setEmployeeFormOpen(v => !v)}>{employeeFormOpen ? "Close form" : "＋ Add employee"}</button>}</div>
-        {notice && <div className="admin-notice">{notice}</div>}
+        {notice && <div className={notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("unable") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}
         {employeeFormOpen && <form className="employee-form" onSubmit={addEmployee}>
           <div className="form-grid">
             <label>Full name<input required value={newEmployeeName} onChange={e => setNewEmployeeName(e.target.value)} placeholder="Employee full name"/></label>
