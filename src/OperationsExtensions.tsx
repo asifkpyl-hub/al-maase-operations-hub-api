@@ -1,49 +1,112 @@
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { Bell, CalendarDays, ClipboardCheck, Repeat2, Users, BriefcaseBusiness, Plus, RefreshCw } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Bell, CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 
 type Props = { employee: { id:string; fullName:string; role:string; departmentId:string|null } };
 type Row = Record<string, any>;
-const tabs = [
-  {id:"notifications",label:"Notifications",icon:Bell},
-  {id:"templates",label:"Task templates",icon:ClipboardCheck},
-  {id:"recurring",label:"Recurring tasks",icon:Repeat2},
-  {id:"workload",label:"Workload",icon:Users},
-  {id:"calendar",label:"Calendar",icon:CalendarDays},
-  {id:"sales",label:"Sales follow-ups",icon:BriefcaseBusiness}
-] as const;
-type Tab = typeof tabs[number]["id"];
-const fieldStyle:CSSProperties={padding:"10px 12px",border:"1px solid #d9e6dd",borderRadius:8,color:"#204b38",background:"#fff",width:"100%",font:"inherit"};
-const cardStyle:React.CSSProperties={border:"1px solid #e1ebe4",borderRadius:12,padding:18,background:"#fff",marginTop:14};
-async function api(path:string,method="GET",body?:any){const r=await fetch(path,{method,credentials:"same-origin",headers:body?{"content-type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw new Error(d.error||"The request could not be completed.");return d;}
+async function api(path:string,method="GET",body?:any){
+  const response=await fetch(path,{method,credentials:"same-origin",headers:body?{"content-type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||"The request could not be completed.");
+  return data;
+}
+const card:React.CSSProperties={border:"1px solid #e1ebe4",borderRadius:12,padding:16,background:"#fff",marginTop:14};
+const field:React.CSSProperties={border:"1px solid #d9e6dd",borderRadius:8,padding:"9px 11px",background:"#fff",color:"#204b38",font:"inherit",minWidth:0};
+
 export default function OperationsExtensions({employee}:Props){
- const [tab,setTab]=useState<Tab>("notifications"),[rows,setRows]=useState<Row[]>([]),[employees,setEmployees]=useState<Row[]>([]),[departments,setDepartments]=useState<Row[]>([]),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
- const [template,setTemplate]=useState({name:"",description:"",category:"CLIENT_SERVICES",departmentId:employee.departmentId||"",priority:"MEDIUM",checklist:""});
- const [templateAssignees,setTemplateAssignees]=useState<Record<string,string>>({});
- const [recurring,setRecurring]=useState({title:"",description:"",category:"CLIENT_SERVICES",departmentId:employee.departmentId||"",assigneeId:"",priority:"MEDIUM",frequency:"MONTHLY",nextRunOn:new Date().toISOString().slice(0,10),dueOffsetDays:"0"});
- const [lead,setLead]=useState({companyName:"",contactPerson:"",email:"",phone:"",serviceInterest:"",source:"",stage:"NEW",ownerId:employee.id,nextFollowUp:"",estimatedValue:"",notes:""});
- const [calendarMonth,setCalendarMonth]=useState(new Date().toISOString().slice(0,7));
- const canManage=["OWNER","MD","MANAGER"].includes(employee.role);
- const load=async()=>{setBusy(true);setNotice("");try{
-   const [d,e]=await Promise.all([api("/api/departments"),canManage?api("/api/employees"):Promise.resolve({data:[]})]);
-   setDepartments(d.data||[]);setEmployees((e.data||[]).filter((x:Row)=>x.is_active));
-   const data=await api("/api/extensions/"+tab+(tab==="calendar"?"?month="+calendarMonth:""));
-   setRows(data.data||[]);
- }catch(err){setNotice(err instanceof Error?err.message:"Unable to load this page.");}finally{setBusy(false);}};
- useEffect(()=>{void load();},[tab,calendarMonth]);
- const scopedEmployees=useMemo(()=>employees.filter(x=>employee.role!=="MANAGER"||x.department_id===employee.departmentId),[employees,employee]);
- async function submit(path:string,body:any,message:string){setBusy(true);setNotice("");try{await api(path,"POST",body);await load();setNotice(message);}catch(err){setNotice(err instanceof Error?err.message:"Unable to save.");}finally{setBusy(false);}}
- const heading=tabs.find(x=>x.id===tab)?.label||"Operations";
- return <section className="content-card admin-page">
-  <div className="content-heading"><div><h3>Operations tools</h3><p>Plan recurring work, balance workloads, track deadlines and manage sales follow-ups.</p></div><button className="secondary-action" onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/> Refresh</button></div>
-  <div className="extension-tabs">{tabs.map(item=>{const Icon=item.icon;return <button key={item.id} className={tab===item.id?"extension-tab active":"extension-tab"} onClick={()=>setTab(item.id)}><Icon size={16}/>{item.label}</button>;})}</div>
-  <div className="extension-heading"><h3>{heading}</h3><span className="live-pill">LIVE DATABASE</span></div>
-  {notice&&<div className={/unable|could not|failed|error/i.test(notice)?"admin-notice admin-error":"admin-notice"} role="status">{notice}</div>}
-  {busy&&<p className="form-hint">Loading…</p>}
-  {tab==="notifications"&&<div style={cardStyle}>{rows.length?rows.map(n=><article className="extension-row" key={n.id}><div><strong>{n.title}</strong><p>{n.message}</p><small>{new Date(n.created_at).toLocaleString()}</small></div><div className="extension-row-actions">{!n.read_at&&<span className="status-pill assigned">NEW</span>}<button className="secondary-action" onClick={()=>void submit("/api/extensions/notifications/read",{id:n.id},"Notification marked as read.")}>Mark read</button></div></article>):<div className="empty-state"><Bell size={24}/><strong>No notifications</strong><p>Task assignments, upcoming deadlines and overdue alerts will appear here.</p></div>}</div>}
-  {tab==="templates"&&<>{canManage&&<form style={cardStyle} onSubmit={e=>{e.preventDefault();void submit("/api/extensions/templates",{...template,checklist:template.checklist.split("\n").map(x=>x.trim()).filter(Boolean)},"Task template saved.");}}><div className="form-grid"><label>Template name<input style={fieldStyle} required value={template.name} onChange={e=>setTemplate({...template,name:e.target.value})}/></label><label>Department<select style={fieldStyle} required value={template.departmentId} onChange={e=>setTemplate({...template,departmentId:e.target.value})}><option value="">Select department</option>{departments.filter(d=>employee.role!=="MANAGER"||d.id===employee.departmentId).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label>Category<select style={fieldStyle} value={template.category} onChange={e=>setTemplate({...template,category:e.target.value})}><option value="CLIENT_SERVICES">Client Services</option><option value="SALES_MARKETING">Sales & Marketing</option><option value="INTERNAL_OPERATIONS">Internal Operations</option><option value="BUSINESS_GROWTH">Business Growth</option></select></label><label>Priority<select style={fieldStyle} value={template.priority} onChange={e=>setTemplate({...template,priority:e.target.value})}><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>URGENT</option></select></label></div><label className="wide-label">Description<textarea style={fieldStyle} rows={2} value={template.description} onChange={e=>setTemplate({...template,description:e.target.value})}/></label><label className="wide-label">Checklist (one item per line)<textarea style={fieldStyle} rows={4} value={template.checklist} onChange={e=>setTemplate({...template,checklist:e.target.value})} placeholder={"Collect client records\nReview information\nManager approval"}/></label><button className="primary-action" disabled={busy}><Plus size={15}/> Save template</button></form>}<div style={cardStyle}>{rows.length?rows.map(t=><article className="extension-row" key={t.id}><div><strong>{t.name}</strong><p>{t.department_name} · {t.category.replaceAll("_"," ")} · {t.priority}</p><small>{(JSON.parse(t.checklist_json||"[]") as string[]).map((x:string)=>"• "+x).join("   ")}</small>{canManage&&<div className="extension-row-actions" style={{marginTop:10}}><select style={{...fieldStyle,minWidth:190}} value={templateAssignees[t.id]||""} onChange={e=>setTemplateAssignees(v=>({...v,[t.id]:e.target.value}))}><option value="">Select assignee</option>{scopedEmployees.filter(p=>p.department_id===t.department_id&&p.role!=="OWNER").map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select><button className="primary-action" disabled={!templateAssignees[t.id]||busy} onClick={()=>void submit("/api/tasks",{title:t.name,description:t.description||"",category:t.category,departmentId:t.department_id,assigneeIds:[templateAssignees[t.id]],priority:t.priority,dueDate:null},"Task created from template.")}>Create task</button></div>}</div></article>):<p className="muted">No task templates created yet.</p>}</div></>}
-  {tab==="recurring"&&<>{canManage&&<form style={cardStyle} onSubmit={e=>{e.preventDefault();void submit("/api/extensions/recurring",{...recurring,dueOffsetDays:Number(recurring.dueOffsetDays)},"Recurring task schedule saved. It will generate tasks automatically on its next run.");}}><div className="form-grid"><label>Task title<input style={fieldStyle} required value={recurring.title} onChange={e=>setRecurring({...recurring,title:e.target.value})}/></label><label>Department<select style={fieldStyle} required value={recurring.departmentId} onChange={e=>setRecurring({...recurring,departmentId:e.target.value,assigneeId:""})}><option value="">Select department</option>{departments.filter(d=>employee.role!=="MANAGER"||d.id===employee.departmentId).map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label><label>Assignee<select style={fieldStyle} required value={recurring.assigneeId} onChange={e=>setRecurring({...recurring,assigneeId:e.target.value})}><option value="">Select employee</option>{scopedEmployees.filter(p=>p.department_id===recurring.departmentId&&p.role!=="OWNER").map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label><label>Frequency<select style={fieldStyle} value={recurring.frequency} onChange={e=>setRecurring({...recurring,frequency:e.target.value})}><option value="DAILY">Daily</option><option value="WEEKLY">Weekly</option><option value="MONTHLY">Monthly</option></select></label><label>First run date<input style={fieldStyle} type="date" required value={recurring.nextRunOn} onChange={e=>setRecurring({...recurring,nextRunOn:e.target.value})}/></label><label>Deadline offset (days)<input style={fieldStyle} type="number" min="0" max="90" value={recurring.dueOffsetDays} onChange={e=>setRecurring({...recurring,dueOffsetDays:e.target.value})}/></label><label>Priority<select style={fieldStyle} value={recurring.priority} onChange={e=>setRecurring({...recurring,priority:e.target.value})}><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>URGENT</option></select></label></div><label className="wide-label">Description<textarea style={fieldStyle} rows={2} value={recurring.description} onChange={e=>setRecurring({...recurring,description:e.target.value})}/></label><button className="primary-action" disabled={busy}><Plus size={15}/> Save recurring schedule</button></form>}<div style={cardStyle}>{rows.length?rows.map(r=><article className="extension-row" key={r.id}><div><strong>{r.title}</strong><p>{r.department_name} · {r.assignee_name} · {r.frequency}</p><small>Next run: {r.next_run_on} · {r.is_active?"Active":"Paused"}</small></div></article>):<p className="muted">No recurring schedules configured.</p>}</div></>}
-  {tab==="workload"&&<div style={cardStyle}>{rows.length?<div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Employee</th><th>Department</th><th>Open tasks</th><th>Overdue</th><th>Due in 7 days</th><th>Under review</th></tr></thead><tbody>{rows.map(p=><tr key={p.id}><td>{p.full_name}</td><td>{p.department_name}</td><td><strong>{p.open_count}</strong></td><td><span className={p.overdue_count?"employee-inactive":"employee-active"}>{p.overdue_count}</span></td><td>{p.due_soon_count}</td><td>{p.review_count}</td></tr>)}</tbody></table></div>:<p className="muted">No workload data available.</p>}<p className="form-hint">Workload indicators count active assigned tasks; use them to balance new assignments, not as a standalone performance score.</p></div>}
-  {tab==="calendar"&&<div style={cardStyle}><div className="calendar-toolbar"><button className="secondary-action" onClick={()=>{const d=new Date(calendarMonth+"-01T12:00:00");d.setMonth(d.getMonth()-1);setCalendarMonth(d.toISOString().slice(0,7));}}>Previous</button><strong>{new Date(calendarMonth+"-01T12:00:00").toLocaleDateString(undefined,{month:"long",year:"numeric"})}</strong><button className="secondary-action" onClick={()=>{const d=new Date(calendarMonth+"-01T12:00:00");d.setMonth(d.getMonth()+1);setCalendarMonth(d.toISOString().slice(0,7));}}>Next</button></div>{rows.length?<div className="calendar-list">{rows.map(t=><article className="extension-row" key={t.id}><div><strong>{t.title}</strong><p>{t.due_date||"No deadline"} · {t.department_name} · {t.assignee_names||t.assignee_name||"Unassigned"}</p></div><span className={"status-pill "+String(t.status).toLowerCase()}>{String(t.status).replaceAll("_"," ")}</span></article>)}</div>:<p className="muted">No tasks scheduled for this month.</p>}</div>}
-  {tab==="sales"&&<>{canManage&&<form style={cardStyle} onSubmit={e=>{e.preventDefault();void submit("/api/extensions/sales",{...lead,estimatedValue:lead.estimatedValue?Number(lead.estimatedValue):null},"Sales lead saved.");}}><div className="form-grid"><label>Company / lead name<input style={fieldStyle} required value={lead.companyName} onChange={e=>setLead({...lead,companyName:e.target.value})}/></label><label>Contact person<input style={fieldStyle} value={lead.contactPerson} onChange={e=>setLead({...lead,contactPerson:e.target.value})}/></label><label>Email<input style={fieldStyle} type="email" value={lead.email} onChange={e=>setLead({...lead,email:e.target.value})}/></label><label>Phone<input style={fieldStyle} value={lead.phone} onChange={e=>setLead({...lead,phone:e.target.value})}/></label><label>Service interest<input style={fieldStyle} value={lead.serviceInterest} onChange={e=>setLead({...lead,serviceInterest:e.target.value})} placeholder="Audit, VAT, accounting…"/></label><label>Lead source<input style={fieldStyle} value={lead.source} onChange={e=>setLead({...lead,source:e.target.value})}/></label><label>Lead owner<select style={fieldStyle} value={lead.ownerId} onChange={e=>setLead({...lead,ownerId:e.target.value})}>{scopedEmployees.filter(p=>p.role!=="OWNER").map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label><label>Stage<select style={fieldStyle} value={lead.stage} onChange={e=>setLead({...lead,stage:e.target.value})}>{["NEW","CONTACTED","PROPOSAL","NEGOTIATION","WON","LOST"].map(s=><option key={s}>{s}</option>)}</select></label><label>Next follow-up<input style={fieldStyle} type="date" value={lead.nextFollowUp} onChange={e=>setLead({...lead,nextFollowUp:e.target.value})}/></label><label>Estimated value (AED)<input style={fieldStyle} type="number" min="0" step="0.01" value={lead.estimatedValue} onChange={e=>setLead({...lead,estimatedValue:e.target.value})}/></label></div><label className="wide-label">Notes<textarea style={fieldStyle} rows={2} value={lead.notes} onChange={e=>setLead({...lead,notes:e.target.value})}/></label><button className="primary-action" disabled={busy}><Plus size={15}/> Save lead</button></form>}<div style={cardStyle}>{rows.length?<div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Company</th><th>Contact</th><th>Service</th><th>Stage</th><th>Owner</th><th>Next follow-up</th><th>Value (AED)</th></tr></thead><tbody>{rows.map(l=><tr key={l.id}><td>{l.company_name}</td><td>{l.contact_person||l.email||"—"}</td><td>{l.service_interest||"—"}</td><td><select style={{...fieldStyle,minWidth:120,padding:"7px 9px"}} value={l.stage} onChange={async e=>{const stage=e.target.value;try{await api("/api/extensions/sales/"+l.id,"PATCH",{stage});await load();setNotice("Sales stage updated.");}catch(err){setNotice(err instanceof Error?err.message:"Unable to update sales stage.");}}}>{["NEW","CONTACTED","PROPOSAL","NEGOTIATION","WON","LOST"].map(v=><option key={v}>{v}</option>)}</select></td><td>{l.owner_name}</td><td>{l.next_follow_up||"—"}</td><td>{l.estimated_value==null?"—":Number(l.estimated_value).toLocaleString()}</td></tr>)}</tbody></table></div>:<p className="muted">No sales leads recorded yet.</p>}</div></>}
- </section>;
+  const [tab,setTab]=useState<"notifications"|"calendar">("notifications");
+  const [notifications,setNotifications]=useState<Row[]>([]);
+  const [tasks,setTasks]=useState<Row[]>([]);
+  const [month,setMonth]=useState(new Date().toISOString().slice(0,7));
+  const [status,setStatus]=useState("ALL");
+  const [priority,setPriority]=useState("ALL");
+  const [department,setDepartment]=useState("ALL");
+  const [assignee,setAssignee]=useState("");
+  const [notice,setNotice]=useState("");
+  const [busy,setBusy]=useState(false);
+
+  async function load(){
+    setBusy(true);setNotice("");
+    try{
+      if(tab==="notifications"){
+        const result=await api("/api/extensions/notifications");
+        setNotifications(result.data||[]);
+      }else{
+        const result=await api("/api/extensions/calendar?month="+encodeURIComponent(month));
+        setTasks(result.data||[]);
+      }
+    }catch(error){setNotice(error instanceof Error?error.message:"Unable to load data.");}
+    finally{setBusy(false);}
+  }
+  useEffect(()=>{void load();},[tab,month]);
+  async function markRead(id:string){
+    try{await api("/api/extensions/notifications/read","POST",{id});await load();}
+    catch(error){setNotice(error instanceof Error?error.message:"Unable to update notification.");}
+  }
+  const filtered=useMemo(()=>tasks.filter(task=>
+    (status==="ALL"||task.status===status)&&
+    (priority==="ALL"||task.priority===priority)&&
+    (department==="ALL"||task.department_name===department)&&
+    (!assignee||String(task.assignee_names||"").toLowerCase().includes(assignee.toLowerCase()))
+  ),[tasks,status,priority,department,assignee]);
+  const departments=useMemo(()=>Array.from(new Set(tasks.map(t=>String(t.department_name||"")).filter(Boolean))).sort(),[tasks]);
+  const cells=useMemo(()=>{
+    const [year,monthNumber]=month.split("-").map(Number);
+    const first=new Date(year,monthNumber-1,1);
+    const days=new Date(year,monthNumber,0).getDate();
+    const offset=(first.getDay()+6)%7;
+    return [...Array(offset).fill(null),...Array.from({length:days},(_,i)=>i+1)];
+  },[month]);
+  const tasksByDate=useMemo(()=>{
+    const map:Record<string,Row[]>={};
+    for(const task of filtered){if(task.due_date)(map[task.due_date] ||= []).push(task);}
+    return map;
+  },[filtered]);
+  const unread=notifications.filter(n=>!n.read_at).length;
+  function moveMonth(delta:number){
+    const [year,monthNumber]=month.split("-").map(Number);
+    const date=new Date(year,monthNumber-1+delta,1);
+    setMonth(date.getFullYear()+"-"+String(date.getMonth()+1).padStart(2,"0"));
+  }
+  return <section className="content-card admin-page">
+    <div className="content-heading">
+      <div><h3>Notifications &amp; Calendar</h3><p>Stay informed about task assignments, deadlines, approvals and scheduled work.</p></div>
+      <button className="secondary-action" onClick={()=>void load()} disabled={busy}><RefreshCw size={15}/> Refresh</button>
+    </div>
+    <div className="extension-tabs">
+      <button className={tab==="notifications"?"extension-tab active":"extension-tab"} onClick={()=>setTab("notifications")}><Bell size={16}/> Notifications {unread>0&&<span className="status-pill assigned">{unread}</span>}</button>
+      <button className={tab==="calendar"?"extension-tab active":"extension-tab"} onClick={()=>setTab("calendar")}><CalendarDays size={16}/> Calendar</button>
+    </div>
+    {notice&&<div className="admin-notice admin-error" role="status">{notice}</div>}
+    {busy&&<p className="form-hint">Loading…</p>}
+    {tab==="notifications"&&<div style={card}>
+      {notifications.length?notifications.map(item=><article className="extension-row" key={item.id}>
+        <div><strong>{item.title}</strong><p>{item.message}</p><small>{new Date(item.created_at).toLocaleString()}</small></div>
+        <div className="extension-row-actions">{!item.read_at&&<span className="status-pill assigned">NEW</span>}{!item.read_at&&<button className="secondary-action" onClick={()=>void markRead(item.id)}>Mark read</button>}</div>
+      </article>):<div className="empty-state"><Bell size={24}/><strong>No notifications</strong><p>Task assignments, upcoming deadlines and overdue alerts will appear here.</p></div>}
+    </div>}
+    {tab==="calendar"&&<div style={card}>
+      <div className="calendar-toolbar">
+        <button className="secondary-action" onClick={()=>moveMonth(-1)} aria-label="Previous month"><ChevronLeft size={16}/> Previous</button>
+        <strong>{new Date(month+"-01T12:00:00").toLocaleDateString(undefined,{month:"long",year:"numeric"})}</strong>
+        <button className="secondary-action" onClick={()=>moveMonth(1)} aria-label="Next month">Next <ChevronRight size={16}/></button>
+      </div>
+      <div className="calendar-filters" style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,margin:"12px 0 16px"}}>
+        <select style={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="ALL">All statuses</option>{["NEW","ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select>
+        <select style={field} value={priority} onChange={e=>setPriority(e.target.value)}><option value="ALL">All priorities</option>{["LOW","MEDIUM","HIGH","URGENT"].map(v=><option key={v}>{v}</option>)}</select>
+        <select style={field} value={department} onChange={e=>setDepartment(e.target.value)}><option value="ALL">All departments</option>{departments.map(v=><option key={v}>{v}</option>)}</select>
+        <input style={field} value={assignee} onChange={e=>setAssignee(e.target.value)} placeholder="Search assignee"/>
+      </div>
+      <div className="calendar-grid" style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:5}}>
+        {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day=><div key={day} style={{padding:"8px 3px",textAlign:"center",fontSize:11,fontWeight:800,color:"#61796b"}}>{day}</div>)}
+        {cells.map((day,index)=><div key={index} style={{minHeight:105,border:"1px solid #e2ebe4",borderRadius:8,padding:6,background:day?"#fff":"#f8faf8",minWidth:0}}>
+          {day&&<><div style={{fontSize:11,fontWeight:800,color:"#355b49",marginBottom:5}}>{day}</div>
+            {(tasksByDate[month+"-"+String(day).padStart(2,"0")]||[]).slice(0,3).map(task=><div key={task.id} title={task.title+" · "+task.status+" · "+task.priority} style={{fontSize:10,lineHeight:1.3,padding:"4px 5px",borderRadius:5,marginBottom:4,background:task.status==="COMPLETED"?"#e8f4eb":task.status==="CANCELLED"?"#f1f1f1":task.priority==="URGENT"?"#fff0ed":"#edf4f0",color:"#254b39",overflowWrap:"anywhere"}}><strong>{task.title}</strong><div>{task.status.replaceAll("_"," ")} · {task.priority}</div></div>)}
+            {(tasksByDate[month+"-"+String(day).padStart(2,"0")]||[]).length>3&&<small style={{color:"#718378"}}>+{(tasksByDate[month+"-"+String(day).padStart(2,"0")]||[]).length-3} more</small>}
+          </>}
+        </div>)}
+      </div>
+      {!filtered.length&&<p className="muted" style={{textAlign:"center",padding:16}}>No tasks match this month and filter selection.</p>}
+      <p className="form-hint">Calendar visibility follows your existing role permissions. Only tasks with a due date appear.</p>
+    </div>}
+  </section>;
 }
