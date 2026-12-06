@@ -2,6 +2,8 @@ export interface Env {
   DB: D1Database;
   ALLOWED_ORIGIN?: string;
   BOOTSTRAP_SECRET?: string;
+  GOOGLE_SERVICE_ACCOUNT_JSON?: string;
+  GOOGLE_SHEETS_SPREADSHEET_ID?: string;
   ASSETS?: { fetch(request: Request): Promise<Response> };
 }
 
@@ -201,6 +203,23 @@ export default {
         return withCors(json({ ok:true, employee:{id:target.id,fullName:target.full_name,email:target.email}, temporaryPassword }), env);
       }
 
+      if (url.pathname === "/api/backups/logs" && request.method === "GET") {
+        const actor=await authenticatedEmployee(request,env);
+        if(!actor)return withCors(json({error:"Authentication required."},401),env);
+        if(actor.role!=="OWNER")return withCors(json({error:"Only the Owner can view backup history."},403),env);
+        const result=await env.DB.prepare("SELECT id,period_type,period_key,status,task_count,activity_count,error_message,started_at,completed_at FROM backup_runs ORDER BY started_at DESC LIMIT 30").all();
+        return withCors(json({data:result.results||[],configured:Boolean(env.GOOGLE_SERVICE_ACCOUNT_JSON&&env.GOOGLE_SHEETS_SPREADSHEET_ID)}),env);
+      }
+      if (url.pathname === "/api/backups/run" && request.method === "POST") {
+        const actor=await authenticatedEmployee(request,env);
+        if(!actor)return withCors(json({error:"Authentication required."},401),env);
+        if(actor.role!=="OWNER")return withCors(json({error:"Only the Owner can run or retry backups."},403),env);
+        const body=await request.json() as {periodType?:string};
+        const periodType=body.periodType==="MONTHLY"?"MONTHLY":"WEEKLY";
+        const result=await runGoogleSheetsBackup(env,periodType,true);
+        return withCors(json(result,result.ok?200:502),env);
+      }
+
       if (url.pathname === "/api/tasks" && request.method === "GET") {
         const employee = await authenticatedEmployee(request, env);
         if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
@@ -330,9 +349,9 @@ export default {
       return withCors(json({ error: "Request could not be completed. Please share reference " + incidentId + " with the administrator.", incidentId }, 500), env);
     }
   },
-  async scheduled(_controller: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {
-    // Weekly/monthly Google Sheets exports will be enabled after secure integration
-    // credentials, idempotent export logs, and retry handling are configured.
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const periodType = controller.cron === "0 4 1 * *" ? "MONTHLY" : "WEEKLY";
+    ctx.waitUntil(runGoogleSheetsBackup(env,periodType,false).then(result=>{if(!result.ok)console.error("Scheduled Google Sheets backup failed",result);}));
   }
 };
 
