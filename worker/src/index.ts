@@ -379,10 +379,10 @@ export default {
 
 
 function base64Url(value:string):string {
-  return btoa(value).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+  return btoa(value).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
 }
 function bytesBase64Url(value:ArrayBuffer):string {
-  let binary="";new Uint8Array(value).forEach(b=>binary+=String.fromCharCode(b));return btoa(binary).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+  let binary="";new Uint8Array(value).forEach(b=>binary+=String.fromCharCode(b));return btoa(binary).replace(/=/g,"").replace(/\+/g,"-").replace(/\//g,"_");
 }
 async function googleAccessToken(serviceJson:string):Promise<string>{
   const account=JSON.parse(serviceJson);
@@ -391,7 +391,7 @@ async function googleAccessToken(serviceJson:string):Promise<string>{
   const header=base64Url(JSON.stringify({alg:"RS256",typ:"JWT"}));
   const claims=base64Url(JSON.stringify({iss:account.client_email,scope:"https://www.googleapis.com/auth/spreadsheets",aud:account.token_uri||"https://oauth2.googleapis.com/token",iat:now,exp:now+3600}));
   const unsigned=header+"."+claims;
-  const pem=String(account.private_key).replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g,"");
+  const pem=String(account.private_key).replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g,"");
   const binary=atob(pem);const keyBytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));
   const key=await crypto.subtle.importKey("pkcs8",keyBytes,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
   const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(unsigned));
