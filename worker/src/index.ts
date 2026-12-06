@@ -304,7 +304,7 @@ export default {
         if (!task) return withCors(json({ error: "Task not found." }, 404), env);
         const allowed = ["OWNER","MD"].includes(actor.role) || (actor.role === "MANAGER" && actor.department_id === task.department_id) || task.assignee_id === actor.id || !!(await env.DB.prepare("SELECT 1 AS ok FROM task_assignees WHERE task_id=? AND employee_id=?").bind(taskId,actor.id).first());
         if (!allowed) return withCors(json({ error: "You do not have access to this task." }, 403), env);
-        const rows = await env.DB.prepare("SELECT a.id,a.event_type,a.old_value,a.new_value,a.reason,a.created_at,e.full_name AS actor_name FROM task_activity a JOIN employees e ON e.id=a.actor_id WHERE a.task_id=? ORDER BY a.created_at DESC").bind(taskId).all();
+        const rows = await env.DB.prepare("SELECT a.id,a.event_type,a.old_value,a.new_value,a.reason,a.created_at,e.full_name AS actor_name,t.status AS current_status FROM task_activity a JOIN employees e ON e.id=a.actor_id JOIN tasks t ON t.id=a.task_id WHERE a.task_id=? ORDER BY a.created_at DESC").bind(taskId).all();
         return withCors(json({ data: rows.results }), env);
       }
 
@@ -370,7 +370,7 @@ export default {
         const statements = [];
         if (update) statements.push(update);
         statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,old_value,new_value,reason) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),taskId,actor.id,eventType,oldValue || null,newValue || null,reason || null));
-        if(["STATUS","SUBMIT_REVIEW","APPROVE","REWORK"].includes(action)) statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value) VALUES (?,?,?,'PROGRESS_REMARK',?)").bind(crypto.randomUUID(),taskId,actor.id,String(action==="REWORK"?(body.comment||body.reason):(body.comment)).trim()));
+        
         await env.DB.batch(statements);
         return withCors(json({ ok:true }), env);
       }
