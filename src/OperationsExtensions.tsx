@@ -17,7 +17,8 @@ const cardStyle:React.CSSProperties={border:"1px solid #e1ebe4",borderRadius:12,
 async function api(path:string,method="GET",body?:any){const r=await fetch(path,{method,credentials:"same-origin",headers:body?{"content-type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok)throw new Error(d.error||"The request could not be completed.");return d;}
 export default function OperationsExtensions({employee}:Props){
  const [tab,setTab]=useState<Tab>("notifications"),[rows,setRows]=useState<Row[]>([]),[employees,setEmployees]=useState<Row[]>([]),[departments,setDepartments]=useState<Row[]>([]),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false);
- const [template,setTemplate]=useState({name:"",description:"",category:"CLIENT_SERVICES",departmentId:employee.departmentId||"",priority:"MEDIUM",checklist:""});\n const [templateAssignees,setTemplateAssignees]=useState<Record<string,string>>({});
+ const [template,setTemplate]=useState({name:"",description:"",category:"CLIENT_SERVICES",departmentId:employee.departmentId||"",priority:"MEDIUM",checklist:""});
+ const [templateAssignees,setTemplateAssignees]=useState<Record<string,string>>({});
  const [recurring,setRecurring]=useState({title:"",description:"",category:"CLIENT_SERVICES",departmentId:employee.departmentId||"",assigneeId:"",priority:"MEDIUM",frequency:"MONTHLY",nextRunOn:new Date().toISOString().slice(0,10),dueOffsetDays:"0"});
  const [lead,setLead]=useState({companyName:"",contactPerson:"",email:"",phone:"",serviceInterest:"",source:"",stage:"NEW",ownerId:employee.id,nextFollowUp:"",estimatedValue:"",notes:""});
  const [calendarMonth,setCalendarMonth]=useState(new Date().toISOString().slice(0,7));
