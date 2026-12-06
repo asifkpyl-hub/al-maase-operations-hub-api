@@ -289,7 +289,7 @@ export default function App() {
         <p className="form-hint">Department names are currently fixed to the approved company structure to keep reporting consistent.</p>
       </section> : <section className="content-card admin-page">
         <div className="content-heading"><div><h3>Task Register</h3><p>Create, assign and monitor company work.</p></div>{["OWNER","MD","MANAGER"].includes(employee.role) && <button className="primary-action" onClick={() => setTaskFormOpen(v => !v)}><Plus size={15}/>{taskFormOpen ? "Close form" : "Create task"}</button>}</div>
-        {notice && <div className="admin-notice">{notice}</div>}
+        {notice && <div className={notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("unable") || notice.toLowerCase().includes("error") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}
         {taskFormOpen && <form className="employee-form" onSubmit={createTask}>
           <div className="form-grid">
             <label>Task title<input required value={taskTitle} onChange={e => setTaskTitle(e.target.value)} placeholder="Task title"/></label>
