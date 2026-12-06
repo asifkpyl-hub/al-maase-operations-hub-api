@@ -22,7 +22,7 @@ Create one Google spreadsheet for Al Maase Operations Hub. Create these four tab
 - `AlMaase_Monthly_Tasks`
 - `AlMaase_Monthly_Activity`
 
-Add the following headers in row 1.
+The Worker automatically creates the correct header row the first time it writes to an empty tab. You may also add these headers manually if you prefer.
 
 **Both Tasks tabs**
 
