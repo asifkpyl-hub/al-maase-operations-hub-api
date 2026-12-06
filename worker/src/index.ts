@@ -100,24 +100,26 @@ export default {
         const today = new Date().toISOString().slice(0,10);
         const completedRows = rows.filter((t:any)=>t.status==="COMPLETED");
         const overdueRows = rows.filter((t:any)=>!["COMPLETED","CANCELLED"].includes(t.status) && t.due_date && t.due_date < today);
-        const onTimeRows = completedRows.filter((t:any)=>t.due_date && t.completed_at && t.completed_at.slice(0,10)<=t.due_date);
+        const completedWithDeadline = completedRows.filter((t:any)=>t.due_date && t.completed_at);
+        const onTimeRows = completedWithDeadline.filter((t:any)=>t.completed_at.slice(0,10)<=t.due_date);
         const durations = completedRows.filter((t:any)=>t.created_at && t.completed_at).map((t:any)=>(new Date(t.completed_at).getTime()-new Date(t.created_at).getTime())/86400000).filter((n:number)=>Number.isFinite(n)&&n>=0);
-        const summary = { total:rows.length, open:rows.filter((t:any)=>!["COMPLETED","CANCELLED"].includes(t.status)).length, completed:completedRows.length, inProgress:rows.filter((t:any)=>t.status==="IN_PROGRESS").length, overdue:overdueRows.length, onTimeRate:completedRows.length ? Math.round(onTimeRows.length/completedRows.length*100) : 0, averageCompletionDays:durations.length ? Math.round(durations.reduce((a:number,b:number)=>a+b,0)/durations.length*10)/10 : 0 };
+        const summary = { total:rows.length, open:rows.filter((t:any)=>!["COMPLETED","CANCELLED"].includes(t.status)).length, completed:completedRows.length, inProgress:rows.filter((t:any)=>t.status==="IN_PROGRESS").length, overdue:overdueRows.length, onTimeRate:completedWithDeadline.length ? Math.round(onTimeRows.length/completedWithDeadline.length*100) : 0, averageCompletionDays:durations.length ? Math.round(durations.reduce((a:number,b:number)=>a+b,0)/durations.length*10)/10 : 0 };
         const departmentGroups = new Map<string,any>();
-        for(const t of rows){const id=t.department_id;const item=departmentGroups.get(id)||{id,name:t.department_name,total:0,completed:0,inProgress:0,overdue:0,onTime:0};item.total++;if(t.status==="COMPLETED"){item.completed++;if(t.due_date&&t.completed_at&&t.completed_at.slice(0,10)<=t.due_date)item.onTime++;}if(t.status==="IN_PROGRESS")item.inProgress++;if(!["COMPLETED","CANCELLED"].includes(t.status)&&t.due_date&&t.due_date<today)item.overdue++;departmentGroups.set(id,item);}
-        const departments=Array.from(departmentGroups.values()).map(v=>({...v,onTimeRate:v.completed?Math.round(v.onTime/v.completed*100):0})).sort((a,b)=>b.total-a.total);
+        for(const t of rows){const id=t.department_id;const item=departmentGroups.get(id)||{id,name:t.department_name,total:0,completed:0,completedWithDeadline:0,inProgress:0,overdue:0,onTime:0};item.total++;if(t.status==="COMPLETED"){item.completed++;if(t.due_date&&t.completed_at){item.completedWithDeadline++;if(t.completed_at.slice(0,10)<=t.due_date)item.onTime++;}}if(t.status==="IN_PROGRESS")item.inProgress++;if(!["COMPLETED","CANCELLED"].includes(t.status)&&t.due_date&&t.due_date<today)item.overdue++;departmentGroups.set(id,item);}
+        const departments=Array.from(departmentGroups.values()).map(v=>({...v,onTimeRate:v.completedWithDeadline?Math.round(v.onTime/v.completedWithDeadline*100):0})).sort((a,b)=>b.total-a.total);
         let employees:any[]=[];
         if(actor.role!=="EXECUTIVE"){
           const employeeScope=actor.role==="MANAGER"?"AND t.department_id=?":"";
           const employeeValues=actor.role==="MANAGER"?[actor.department_id]:[];
           const employeeResult=await env.DB.prepare(`SELECT e.id,e.full_name AS name,COUNT(DISTINCT t.id) AS total,
             SUM(CASE WHEN t.status='COMPLETED' THEN 1 ELSE 0 END) AS completed,
+            SUM(CASE WHEN t.status='COMPLETED' AND t.due_date IS NOT NULL THEN 1 ELSE 0 END) AS completedWithDeadline,
             SUM(CASE WHEN t.status='IN_PROGRESS' THEN 1 ELSE 0 END) AS inProgress,
             SUM(CASE WHEN t.status NOT IN ('COMPLETED','CANCELLED') AND t.due_date IS NOT NULL AND date(t.due_date)<date('now') THEN 1 ELSE 0 END) AS overdue,
             SUM(CASE WHEN t.status='COMPLETED' AND t.due_date IS NOT NULL AND t.completed_at IS NOT NULL AND date(t.completed_at)<=date(t.due_date) THEN 1 ELSE 0 END) AS onTime
             FROM employees e JOIN (SELECT task_id,employee_id FROM task_assignees UNION SELECT id AS task_id,assignee_id AS employee_id FROM tasks WHERE assignee_id IS NOT NULL) x ON x.employee_id=e.id
             JOIN tasks t ON t.id=x.task_id WHERE 1=1 ${employeeScope} GROUP BY e.id,e.full_name ORDER BY total DESC`).bind(...employeeValues).all<any>();
-          employees=(employeeResult.results||[]).map((v:any)=>({...v,onTimeRate:v.completed?Math.round(v.onTime/v.completed*100):0}));
+          employees=(employeeResult.results||[]).map((v:any)=>({...v,onTimeRate:v.completedWithDeadline?Math.round(v.onTime/v.completedWithDeadline*100):0}));
         }
         return withCors(json({ summary, departments, employees, recentTasks:rows.slice(0,12) }),env);
       }
