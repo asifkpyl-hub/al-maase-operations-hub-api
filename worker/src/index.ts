@@ -127,6 +127,25 @@ export default {
         return withCors(json({ ok: true, employee: { id, fullName, email, role, departmentId } }, 201), env);
       }
 
+      const resetPasswordMatch = url.pathname.match(/^\/api\/employees\/([^/]+)\/reset-password$/);
+      if (resetPasswordMatch && request.method === "POST") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        if (actor.role !== "OWNER") return withCors(json({ error: "Only the Owner can reset employee passwords." }, 403), env);
+        const employeeId = resetPasswordMatch[1];
+        const target = await env.DB.prepare("SELECT id,full_name,email,is_active FROM employees WHERE id=?").bind(employeeId).first<any>();
+        if (!target) return withCors(json({ error: "Employee account was not found." }, 404), env);
+        if (!target.is_active) return withCors(json({ error: "This employee account is inactive. Activate it before resetting the password." }, 409), env);
+        const temporaryPassword = randomToken(18);
+        const salt = randomToken(16);
+        const hash = await passwordHash(temporaryPassword, salt, PBKDF2_ITERATIONS);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE employee_credentials SET password_salt=?,password_hash=?,password_iterations=? WHERE employee_id=?").bind(salt,hash,PBKDF2_ITERATIONS,employeeId),
+          env.DB.prepare("DELETE FROM auth_sessions WHERE employee_id=?").bind(employeeId)
+        ]);
+        return withCors(json({ ok:true, employee:{id:target.id,fullName:target.full_name,email:target.email}, temporaryPassword }), env);
+      }
+
       if (url.pathname === "/api/tasks" && request.method === "GET") {
         const employee = await authenticatedEmployee(request, env);
         if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
