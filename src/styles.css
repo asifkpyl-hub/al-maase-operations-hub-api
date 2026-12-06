@@ -195,3 +195,10 @@
   .admin-table th,.admin-table td{padding:6px!important;border:1px solid #ddd!important}
   .report-results{display:block!important}
 }
+
+
+.report-checkbox{display:flex!important;align-items:center;gap:9px;color:#385c4c;font-size:12px}
+.report-checkbox input{width:16px;height:16px;accent-color:var(--green)}
+.backup-configured,.backup-unconfigured{margin:16px 0;padding:13px 15px;border-radius:9px;font-size:12px;line-height:1.5}
+.backup-configured{background:#edf7ef;border:1px solid #d5ead9;color:#28613d}
+.backup-unconfigured{background:#fff6e8;border:1px solid #f0dfbd;color:#805b20}
