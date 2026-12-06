@@ -606,9 +606,16 @@ async function runDailyOperationsAutomation(env:Env):Promise<void>{
     else next.setUTCMonth(next.getUTCMonth()+1);
     await env.DB.prepare("UPDATE recurring_task_rules SET next_run_on=? WHERE id=?").bind(next.toISOString().slice(0,10),rule.id).run();
   }
-  const dueTasks=await env.DB.prepare("SELECT t.id,t.title,t.due_date,t.status,ta.employee_id FROM tasks t JOIN task_assignees ta ON ta.task_id=t.id WHERE t.due_date IS NOT NULL AND t.status NOT IN ('COMPLETED','CANCELLED') AND (date(t.due_date)=date(?,'+1 day') OR date(t.due_date)<date(?)) LIMIT 2000").bind(today,today).all<any>();
+  const dueTasks=await env.DB.prepare("SELECT t.id,t.title,t.due_date,t.status,t.department_id,ta.employee_id FROM tasks t JOIN task_assignees ta ON ta.task_id=t.id WHERE t.due_date IS NOT NULL AND t.status NOT IN ('COMPLETED','CANCELLED') AND (date(t.due_date)=date(?,'+1 day') OR date(t.due_date)<date(?)) LIMIT 2000").bind(today,today).all<any>();
   for(const task of dueTasks.results||[]){
     const overdue=task.due_date<today,type=overdue?"TASK_OVERDUE":"DEADLINE_REMINDER";
+    if(overdue){
+      const managers=await env.DB.prepare("SELECT id FROM employees WHERE is_active=1 AND (role IN ('OWNER','MD') OR (role='MANAGER' AND department_id=?))").bind(task.department_id).all<any>();
+      for(const manager of managers.results||[]){
+        const escalationKey="ESCALATION:"+task.id+":"+manager.id+":"+today;
+        await env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'OVERDUE_ESCALATION',?,?,?)").bind(crypto.randomUUID(),manager.id,task.id,"Overdue task requires attention: "+task.title,"Assigned employee has an overdue task. Original deadline: "+task.due_date+". Please review workload and follow up.",escalationKey).run();
+      }
+    }
     const key=type+":"+task.id+":"+task.employee_id+":"+today;
     await env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),task.employee_id,task.id,type,overdue?"Task overdue: "+task.title:"Deadline tomorrow: "+task.title,overdue?"This task passed its deadline ("+task.due_date+"). Please update its status and progress.":"This task is due tomorrow ("+task.due_date+"). Please plan its completion.",key).run();
   }
