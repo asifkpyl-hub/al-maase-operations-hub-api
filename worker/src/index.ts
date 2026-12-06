@@ -94,6 +94,10 @@ export default {
         if (!actor) return withCors(json({error:"Authentication required."},401),env);
         const resource=extMatch[1], recordId=extMatch[2]||"";
         const managers=["OWNER","MD","MANAGER"].includes(actor.role);
+        if(resource==="notifications" && request.method==="GET" && recordId==="count"){
+          const result=await env.DB.prepare("SELECT COUNT(*) AS unread_count FROM app_notifications WHERE employee_id=? AND read_at IS NULL").bind(actor.id).first<any>();
+          return withCors(json({unreadCount:Number(result?.unread_count||0)}),env);
+        }
         if(resource==="notifications" && request.method==="GET"){
           const result=await env.DB.prepare("SELECT id,task_id,notification_type,title,message,created_at,read_at FROM app_notifications WHERE employee_id=? ORDER BY created_at DESC LIMIT 100").bind(actor.id).all<any>();
           return withCors(json({data:result.results||[]}),env);
