@@ -259,3 +259,24 @@
  .print-brand img{display:block!important;width:auto;height:54px;max-width:210px;object-fit:contain}
  .print-report{break-inside:auto}
 }
+
+/* Branded in-app dialogs */
+.app-dialog-backdrop{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(10,31,24,.56);backdrop-filter:blur(4px)}
+.app-dialog{width:min(680px,100%);max-height:min(82vh,760px);overflow:auto;background:#fff;border:1px solid #dce9e0;border-radius:18px;box-shadow:0 24px 70px rgba(8,35,24,.24);padding:24px;color:#183f31}
+.app-dialog-header{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;margin-bottom:20px}
+.app-dialog-header .eyebrow{font-size:10px;letter-spacing:2px;font-weight:800;color:#7b9988}
+.app-dialog-header h2{font-size:22px;margin:7px 0 5px;color:#173f31}
+.app-dialog-header p,.dialog-message{font-size:13px;line-height:1.6;color:#6b8175;margin:0}
+.dialog-close{border:0;background:#f0f6f1;color:#315d47;border-radius:10px;width:34px;height:34px;font-size:23px;cursor:pointer}
+.dialog-field{display:flex;flex-direction:column;gap:8px;margin:12px 0;color:#385c4c;font-size:12px;font-weight:700}
+.dialog-field textarea,.dialog-field input{width:100%;box-sizing:border-box;border:1px solid #d5e3d9;border-radius:10px;padding:12px;background:#fcfefc;color:#183f31;font:inherit}
+.dialog-field textarea{resize:vertical;min-height:90px}
+.dialog-field textarea:focus,.dialog-field input:focus{outline:3px solid rgba(41,119,82,.13);border-color:#4d8967}
+.app-dialog-table-wrap{overflow:auto;border:1px solid #e1ebe4;border-radius:12px}
+.app-dialog-table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}
+.app-dialog-table th{background:#f1f7f2;color:#557262;font-size:10px;letter-spacing:.5px;text-transform:uppercase}
+.app-dialog-table th,.app-dialog-table td{padding:12px;border-bottom:1px solid #e8eee9;vertical-align:top}
+.app-dialog-table td{color:#355b49;line-height:1.45}
+.dialog-empty,.dialog-loading{padding:22px;text-align:center;color:#71877a;font-size:13px}
+.app-dialog-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+@media(max-width:600px){.app-dialog{padding:18px;border-radius:15px}.app-dialog-header h2{font-size:19px}.app-dialog-table{min-width:580px}.app-dialog-actions button{flex:1}}
