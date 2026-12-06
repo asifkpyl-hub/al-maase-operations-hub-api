@@ -14,7 +14,7 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 
 [triggers]
-crons = ["0 3 * * 1", "0 4 1 * *"]
+crons = ["0 3 * * 1", "0 4 1 * *", "0 5 * * *"]
 
 [vars]
 ALLOWED_ORIGIN = "http://localhost:5173"
