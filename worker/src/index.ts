@@ -88,10 +88,11 @@ export default {
       if (url.pathname === "/api/employees" && request.method === "GET") {
         const employee = await authenticatedEmployee(request, env);
         if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
-        if (!["OWNER", "MD"].includes(employee.role)) return withCors(json({ error: "You do not have permission to view the employee register." }, 403), env);
-        const result = await env.DB.prepare(
-          "SELECT e.id,e.full_name,e.email,e.role,e.department_id,e.is_active,e.created_at,d.name AS department_name FROM employees e LEFT JOIN departments d ON d.id=e.department_id ORDER BY e.full_name"
-        ).all();
+        if (!["OWNER", "MD", "MANAGER"].includes(employee.role)) return withCors(json({ error: "You do not have permission to view the employee register." }, 403), env);
+        const sql = "SELECT e.id,e.full_name,e.email,e.role,e.department_id,e.is_active,e.created_at,d.name AS department_name FROM employees e LEFT JOIN departments d ON d.id=e.department_id";
+        const result = employee.role === "MANAGER"
+          ? await env.DB.prepare(sql + " WHERE e.department_id=? AND e.is_active=1 ORDER BY e.full_name").bind(employee.department_id).all()
+          : await env.DB.prepare(sql + " ORDER BY e.full_name").all();
         return withCors(json({ data: result.results }), env);
       }
 
