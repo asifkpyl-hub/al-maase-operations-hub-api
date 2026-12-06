@@ -330,9 +330,13 @@ export default {
           eventType = "PROGRESS_REMARK"; newValue = reason; reason = "";
         } else if (action === "STATUS") {
           const status = String(body.status || "");
-          if (!["IN_PROGRESS","ON_HOLD"].includes(status) || !isAssignee) return withCors(json({ error: "This status update is not permitted." }, 403), env);
+          const managerCanUpdate = isManager && task.department_id === employee.department_id;
+          const allowedForAssignee = ["IN_PROGRESS","ON_HOLD"].includes(status) && isAssignee;
+          const allowedForManager = ["ASSIGNED","IN_PROGRESS","ON_HOLD","CANCELLED"].includes(status) && managerCanUpdate;
+          if (!allowedForAssignee && !allowedForManager) return withCors(json({ error: "This status update is not permitted." }, 403), env);
           if (["COMPLETED","CANCELLED","UNDER_REVIEW"].includes(task.status)) return withCors(json({ error: "This task cannot be moved to that status." }, 409), env);
-          oldValue = task.status; newValue = status; eventType = "STATUS_CHANGED";
+          if (status === "CANCELLED" && !String(body.reason || "").trim()) return withCors(json({ error: "A reason is required to cancel a task." }, 400), env);
+          oldValue = task.status; newValue = status; reason = String(body.reason || "").trim(); eventType = status === "CANCELLED" ? "TASK_CANCELLED" : "STATUS_CHANGED";
           update = env.DB.prepare("UPDATE tasks SET status=?,updated_at=? WHERE id=?").bind(status,now,taskId);
         } else if (action === "SUBMIT_REVIEW") {
           if (!isAssignee || !["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status)) return withCors(json({ error: "Only an assigned employee can submit active work for review." }, 403), env);
