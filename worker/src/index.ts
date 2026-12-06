@@ -217,6 +217,8 @@ export default {
         if(params.get("employeeId")&&actor.role!=="EXECUTIVE"){clauses.push("(EXISTS (SELECT 1 FROM task_assignees tx WHERE tx.task_id=t.id AND tx.employee_id=?) OR t.assignee_id=?)");values.push(params.get("employeeId"),params.get("employeeId"));}
         if(params.get("from")){clauses.push("date(a.created_at)>=date(?)");values.push(params.get("from"));}
         if(params.get("to")){clauses.push("date(a.created_at)<=date(?)");values.push(params.get("to"));}
+        if(params.get("status")){clauses.push("t.status=?");values.push(params.get("status"));}
+        if(params.get("overdue")==="1"){clauses.push("t.status NOT IN ('COMPLETED','CANCELLED') AND t.due_date IS NOT NULL AND date(t.due_date)<date('now')");}
         const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
         const result=await env.DB.prepare(`SELECT a.id,a.task_id,t.title AS task_title,d.name AS department_name,e.full_name AS actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at
           FROM task_activity a JOIN tasks t ON t.id=a.task_id JOIN departments d ON d.id=t.department_id LEFT JOIN employees e ON e.id=a.actor_id ${where} ORDER BY a.created_at DESC LIMIT 10000`).bind(...values).all<any>();
