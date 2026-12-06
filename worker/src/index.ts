@@ -87,6 +87,113 @@ export default {
         return withCors(json({ data: result.results }), env);
       }
 
+      // Operations extensions: notifications, templates, workload, calendar, recurring schedules and sales.
+      const extMatch = url.pathname.match(/^\/api\/extensions\/(notifications|templates|recurring|workload|calendar|sales)(?:\/([^/]+))?$/);
+      if (extMatch) {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({error:"Authentication required."},401),env);
+        const resource=extMatch[1], recordId=extMatch[2]||"";
+        const managers=["OWNER","MD","MANAGER"].includes(actor.role);
+        if(resource==="notifications" && request.method==="GET"){
+          const result=await env.DB.prepare("SELECT id,task_id,notification_type,title,message,created_at,read_at FROM app_notifications WHERE employee_id=? ORDER BY created_at DESC LIMIT 100").bind(actor.id).all<any>();
+          return withCors(json({data:result.results||[]}),env);
+        }
+        if(resource==="notifications" && request.method==="POST" && recordId==="read"){
+          const body=await request.json() as any;
+          await env.DB.prepare("UPDATE app_notifications SET read_at=? WHERE id=? AND employee_id=?").bind(new Date().toISOString(),String(body.id||""),actor.id).run();
+          return withCors(json({ok:true}),env);
+        }
+        if(resource==="templates" && request.method==="GET"){
+          const result=actor.role==="MANAGER"
+            ? await env.DB.prepare("SELECT x.*,d.name AS department_name FROM task_templates x JOIN departments d ON d.id=x.department_id WHERE x.department_id=? ORDER BY x.created_at DESC").bind(actor.department_id).all<any>()
+            : await env.DB.prepare("SELECT x.*,d.name AS department_name FROM task_templates x JOIN departments d ON d.id=x.department_id ORDER BY x.created_at DESC").all<any>();
+          return withCors(json({data:result.results||[]}),env);
+        }
+        if(resource==="templates" && request.method==="POST"){
+          if(!managers)return withCors(json({error:"Only management can create task templates."},403),env);
+          const b=await request.json() as any;const name=String(b.name||"").trim(),departmentId=String(b.departmentId||"");
+          if(!name||!departmentId)return withCors(json({error:"Enter a template name and department."},400),env);
+          if(actor.role==="MANAGER"&&departmentId!==actor.department_id)return withCors(json({error:"Managers can only create templates for their department."},403),env);
+          const checklist=Array.isArray(b.checklist)?b.checklist.map((v:any)=>String(v).trim()).filter(Boolean).slice(0,40):[];
+          const id="tpl_"+crypto.randomUUID();
+          await env.DB.prepare("INSERT INTO task_templates (id,name,description,category,department_id,priority,checklist_json,created_by) VALUES (?,?,?,?,?,?,?,?)").bind(id,name,String(b.description||"").slice(0,2000),String(b.category||"CLIENT_SERVICES"),departmentId,String(b.priority||"MEDIUM"),JSON.stringify(checklist),actor.id).run();
+          await env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) SELECT ?,t.id,?,'TEMPLATE_CREATED',?,? FROM tasks t WHERE 1=0").bind(crypto.randomUUID(),actor.id,name,"Template created").run();
+          return withCors(json({ok:true,id},201),env);
+        }
+        if(resource==="recurring" && request.method==="GET"){
+          const result=actor.role==="MANAGER"
+            ? await env.DB.prepare("SELECT r.*,d.name AS department_name,e.full_name AS assignee_name FROM recurring_task_rules r JOIN departments d ON d.id=r.department_id JOIN employees e ON e.id=r.assignee_id WHERE r.department_id=? ORDER BY r.next_run_on").bind(actor.department_id).all<any>()
+            : await env.DB.prepare("SELECT r.*,d.name AS department_name,e.full_name AS assignee_name FROM recurring_task_rules r JOIN departments d ON d.id=r.department_id JOIN employees e ON e.id=r.assignee_id ORDER BY r.next_run_on").all<any>();
+          return withCors(json({data:result.results||[]}),env);
+        }
+        if(resource==="recurring" && request.method==="POST"){
+          if(!managers)return withCors(json({error:"Only management can schedule recurring tasks."},403),env);
+          const b=await request.json() as any;const title=String(b.title||"").trim(),departmentId=String(b.departmentId||""),assigneeId=String(b.assigneeId||""),frequency=String(b.frequency||"");
+          if(!title||!departmentId||!assigneeId||!/^\d{4}-\d{2}-\d{2}$/.test(String(b.nextRunOn||""))||!["DAILY","WEEKLY","MONTHLY"].includes(frequency))return withCors(json({error:"Complete the title, department, assignee, frequency and first run date."},400),env);
+          if(actor.role==="MANAGER"&&departmentId!==actor.department_id)return withCors(json({error:"Managers can only schedule work in their department."},403),env);
+          const person=await env.DB.prepare("SELECT id,department_id,is_active FROM employees WHERE id=?").bind(assigneeId).first<any>();
+          if(!person||!person.is_active||person.department_id!==departmentId)return withCors(json({error:"Choose an active employee in the selected department."},400),env);
+          const id="rr_"+crypto.randomUUID();
+          await env.DB.prepare("INSERT INTO recurring_task_rules (id,title,description,category,department_id,assignee_id,priority,frequency,next_run_on,due_offset_days,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)").bind(id,title,String(b.description||""),String(b.category||"CLIENT_SERVICES"),departmentId,assigneeId,String(b.priority||"MEDIUM"),frequency,String(b.nextRunOn),Math.max(0,Math.min(90,Number(b.dueOffsetDays)||0)),actor.id).run();
+          return withCors(json({ok:true,id},201),env);
+        }
+        if(resource==="workload" && request.method==="GET"){
+          const where=actor.role==="MANAGER"?"e.department_id=?":actor.role==="EXECUTIVE"?"e.id=?":"1=1";
+          const vals=actor.role==="MANAGER"?[actor.department_id]:actor.role==="EXECUTIVE"?[actor.id]:[];
+          const result=await env.DB.prepare(`SELECT e.id,e.full_name,e.role,d.name AS department_name,
+            COUNT(DISTINCT CASE WHEN t.status NOT IN ('COMPLETED','CANCELLED') THEN t.id END) AS open_count,
+            COUNT(DISTINCT CASE WHEN t.status NOT IN ('COMPLETED','CANCELLED') AND t.due_date IS NOT NULL AND date(t.due_date)<date('now') THEN t.id END) AS overdue_count,
+            COUNT(DISTINCT CASE WHEN t.status NOT IN ('COMPLETED','CANCELLED') AND t.due_date BETWEEN date('now') AND date('now','+7 day') THEN t.id END) AS due_soon_count,
+            COUNT(DISTINCT CASE WHEN t.status='UNDER_REVIEW' THEN t.id END) AS review_count
+            FROM employees e LEFT JOIN departments d ON d.id=e.department_id
+            LEFT JOIN (SELECT task_id,employee_id FROM task_assignees UNION SELECT id AS task_id,assignee_id AS employee_id FROM tasks) x ON x.employee_id=e.id
+            LEFT JOIN tasks t ON t.id=x.task_id WHERE e.is_active=1 AND ${where} GROUP BY e.id,e.full_name,e.role,d.name ORDER BY open_count DESC,e.full_name`).bind(...vals).all<any>();
+          return withCors(json({data:result.results||[]}),env);
+        }
+        if(resource==="calendar" && request.method==="GET"){
+          const month=String(url.searchParams.get("month")||new Date().toISOString().slice(0,7));
+          if(!/^\d{4}-\d{2}$/.test(month))return withCors(json({error:"Choose a valid calendar month."},400),env);
+          const start=month+"-01",end=new Date(Date.UTC(Number(month.slice(0,4)),Number(month.slice(5,7)),1)).toISOString().slice(0,10);
+          const scope=actor.role==="MANAGER"?"t.department_id=?":actor.role==="EXECUTIVE"?"(EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?)":"1=1";
+          const vals=actor.role==="MANAGER"?[start,end,actor.department_id]:actor.role==="EXECUTIVE"?[start,end,actor.id,actor.id]:[start,end];
+          const result=await env.DB.prepare(`SELECT t.id,t.title,t.status,t.priority,t.due_date,d.name AS department_name,
+            COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),a.full_name,'') AS assignee_names
+            FROM tasks t JOIN departments d ON d.id=t.department_id LEFT JOIN employees a ON a.id=t.assignee_id
+            WHERE t.due_date>=? AND t.due_date<? AND ${scope} ORDER BY t.due_date,t.priority DESC`).bind(...vals).all<any>();
+          return withCors(json({data:result.results||[]}),env);
+        }
+        if(resource==="sales" && request.method==="GET"){
+          const scope=actor.role==="MANAGER"?"e.department_id=?":actor.role==="EXECUTIVE"?"l.owner_id=?":"1=1";
+          const vals=actor.role==="MANAGER"?[actor.department_id]:actor.role==="EXECUTIVE"?[actor.id]:[];
+          const result=await env.DB.prepare(`SELECT l.*,e.full_name AS owner_name FROM sales_leads l JOIN employees e ON e.id=l.owner_id WHERE ${scope} ORDER BY CASE WHEN l.next_follow_up IS NULL THEN 1 ELSE 0 END,l.next_follow_up,l.updated_at DESC LIMIT 1000`).bind(...vals).all<any>();
+          return withCors(json({data:result.results||[]}),env);
+        }
+        if(resource==="sales" && request.method==="POST"){
+          if(!managers)return withCors(json({error:"Only management can add sales leads."},403),env);
+          const b=await request.json() as any;const company=String(b.companyName||"").trim(),owner=String(b.ownerId||actor.id);
+          if(!company)return withCors(json({error:"Enter the company or lead name."},400),env);
+          const target=await env.DB.prepare("SELECT id,department_id,is_active FROM employees WHERE id=?").bind(owner).first<any>();
+          if(!target||!target.is_active||(actor.role==="MANAGER"&&target.department_id!==actor.department_id))return withCors(json({error:"Choose an active lead owner within your permitted team."},400),env);
+          const id="lead_"+crypto.randomUUID();
+          await env.DB.prepare("INSERT INTO sales_leads (id,company_name,contact_person,email,phone,service_interest,source,stage,owner_id,next_follow_up,estimated_value,notes,created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,company,String(b.contactPerson||""),String(b.email||""),String(b.phone||""),String(b.serviceInterest||""),String(b.source||""),["NEW","CONTACTED","PROPOSAL","NEGOTIATION","WON","LOST"].includes(String(b.stage))?String(b.stage):"NEW",owner,b.nextFollowUp||null,b.estimatedValue==null?null:Number(b.estimatedValue),String(b.notes||""),actor.id).run();
+          await env.DB.prepare("INSERT INTO sales_activities (id,lead_id,actor_id,activity_type,details) VALUES (?,?,?,'LEAD_CREATED',?)").bind(crypto.randomUUID(),id,actor.id,"Lead created: "+company).run();
+          return withCors(json({ok:true,id},201),env);
+        }
+        if(resource==="sales" && request.method==="PATCH" && recordId){
+          const b=await request.json() as any;const lead=await env.DB.prepare("SELECT l.*,e.department_id AS owner_department FROM sales_leads l JOIN employees e ON e.id=l.owner_id WHERE l.id=?").bind(recordId).first<any>();
+          if(!lead)return withCors(json({error:"Sales lead not found."},404),env);
+          if(actor.role==="EXECUTIVE"?lead.owner_id!==actor.id:actor.role==="MANAGER"?lead.owner_department!==actor.department_id:!["OWNER","MD"].includes(actor.role))return withCors(json({error:"You cannot update this sales lead."},403),env);
+          const stage=String(b.stage||lead.stage);if(!["NEW","CONTACTED","PROPOSAL","NEGOTIATION","WON","LOST"].includes(stage))return withCors(json({error:"Choose a valid sales stage."},400),env);
+          const follow=b.nextFollowUp===undefined?lead.next_follow_up:(b.nextFollowUp||null);
+          await env.DB.batch([
+            env.DB.prepare("UPDATE sales_leads SET stage=?,next_follow_up=?,updated_at=? WHERE id=?").bind(stage,follow,new Date().toISOString(),recordId),
+            env.DB.prepare("INSERT INTO sales_activities (id,lead_id,actor_id,activity_type,details) VALUES (?,?,?,'LEAD_UPDATED',?)").bind(crypto.randomUUID(),recordId,actor.id,"Stage: "+stage+"; next follow-up: "+(follow||"not set"))
+          ]);
+          return withCors(json({ok:true}),env);
+        }
+        return withCors(json({error:"Unsupported operations extension action."},405),env);
+      }
+
       if (url.pathname === "/api/analytics" && request.method === "GET") {
         const actor = await authenticatedEmployee(request, env);
         if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
@@ -288,6 +395,7 @@ export default {
         const statements = [
           env.DB.prepare("INSERT INTO tasks (id,title,description,category,department_id,created_by,assignee_id,status,priority,original_due_date,due_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?)").bind(id,title,description || null,category,departmentId,actor.id,assigneeIds[0],priority,dueDate,dueDate,now,now),
           ...assigneeIds.map((personId:string) => env.DB.prepare("INSERT INTO task_assignees (task_id,employee_id,assigned_by) VALUES (?,?,?)").bind(id,personId,actor.id)),
+          ...assigneeIds.map((personId:string) => env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'TASK_ASSIGNED',?,?,?)").bind(crypto.randomUUID(),personId,id,"New task assigned: "+title,"You have been assigned a task due "+(dueDate||"date not set")+".","ASSIGNED:"+id+":"+personId)),
           env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) VALUES (?,?,?,'TASK_CREATED',?,?)").bind(crypto.randomUUID(),id,actor.id,title,"Task created"),
           env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value) VALUES (?,?,?,'ASSIGNEES_SET',?)").bind(crypto.randomUUID(),id,actor.id,assigneeIds.join(","))
         ];
@@ -384,6 +492,10 @@ export default {
     }
   },
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    if(controller.cron==="0 5 * * *"){
+      ctx.waitUntil(runDailyOperationsAutomation(env));
+      return;
+    }
     const periodType = controller.cron === "0 4 1 * *" ? "MONTHLY" : "WEEKLY";
     ctx.waitUntil(runGoogleSheetsBackup(env,periodType,false).then(result=>{if(!result.ok)console.error("Scheduled Google Sheets backup failed",result);}));
   }
@@ -468,6 +580,37 @@ async function runGoogleSheetsBackup(env:Env,periodType:"WEEKLY"|"MONTHLY",force
     const message=error instanceof Error?error.message:String(error);
     await env.DB.prepare("UPDATE backup_runs SET status='FAILED',error_message=?,completed_at=? WHERE id=?").bind(message.slice(0,1000),new Date().toISOString(),runId).run();
     return {ok:false,periodType,periodKey:key,error:message};
+  }
+}
+
+
+async function runDailyOperationsAutomation(env:Env):Promise<void>{
+  const today=new Date().toISOString().slice(0,10);
+  const rules=await env.DB.prepare("SELECT * FROM recurring_task_rules WHERE is_active=1 AND next_run_on<=? ORDER BY next_run_on LIMIT 100").bind(today).all<any>();
+  for(const rule of rules.results||[]){
+    const runDate=rule.next_run_on;
+    const existing=await env.DB.prepare("SELECT id FROM tasks WHERE id=?").bind("rec_"+rule.id+"_"+runDate).first();
+    if(!existing){
+      const id="rec_"+rule.id+"_"+runDate,now=new Date().toISOString();
+      const due=new Date(runDate+"T12:00:00Z");due.setUTCDate(due.getUTCDate()+Number(rule.due_offset_days||0));
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO tasks (id,title,description,category,department_id,created_by,assignee_id,status,priority,original_due_date,due_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?)").bind(id,rule.title,rule.description,rule.category,rule.department_id,rule.created_by,rule.assignee_id,rule.priority,due.toISOString().slice(0,10),due.toISOString().slice(0,10),now,now),
+        env.DB.prepare("INSERT INTO task_assignees (task_id,employee_id,assigned_by) VALUES (?,?,?)").bind(id,rule.assignee_id,rule.created_by),
+        env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) VALUES (?,?,?,'TASK_CREATED',?,'Generated from recurring schedule')").bind(crypto.randomUUID(),id,rule.created_by,rule.title),
+        env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'TASK_ASSIGNED',?,?,?)").bind(crypto.randomUUID(),rule.assignee_id,id,"Recurring task assigned: "+rule.title,"A scheduled task has been generated. Deadline: "+due.toISOString().slice(0,10),"ASSIGNED:"+id+":"+rule.assignee_id)
+      ]);
+    }
+    const next=new Date(runDate+"T12:00:00Z");
+    if(rule.frequency==="DAILY")next.setUTCDate(next.getUTCDate()+1);
+    else if(rule.frequency==="WEEKLY")next.setUTCDate(next.getUTCDate()+7);
+    else next.setUTCMonth(next.getUTCMonth()+1);
+    await env.DB.prepare("UPDATE recurring_task_rules SET next_run_on=? WHERE id=?").bind(next.toISOString().slice(0,10),rule.id).run();
+  }
+  const dueTasks=await env.DB.prepare("SELECT t.id,t.title,t.due_date,t.status,ta.employee_id FROM tasks t JOIN task_assignees ta ON ta.task_id=t.id WHERE t.due_date IS NOT NULL AND t.status NOT IN ('COMPLETED','CANCELLED') AND (date(t.due_date)=date(?,'+1 day') OR date(t.due_date)<date(?)) LIMIT 2000").bind(today,today).all<any>();
+  for(const task of dueTasks.results||[]){
+    const overdue=task.due_date<today,type=overdue?"TASK_OVERDUE":"DEADLINE_REMINDER";
+    const key=type+":"+task.id+":"+task.employee_id+":"+today;
+    await env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),task.employee_id,task.id,type,overdue?"Task overdue: "+task.title:"Deadline tomorrow: "+task.title,overdue?"This task passed its deadline ("+task.due_date+"). Please update its status and progress.":"This task is due tomorrow ("+task.due_date+"). Please plan its completion.",key).run();
   }
 }
 
