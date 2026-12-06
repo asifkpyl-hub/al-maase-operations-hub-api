@@ -129,11 +129,122 @@ export default {
       if (url.pathname === "/api/tasks" && request.method === "GET") {
         const employee = await authenticatedEmployee(request, env);
         if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
-        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 100), 1), 500);
-        const result = await env.DB.prepare(
-          "SELECT id,title,category,department_id,assignee_id,status,priority,due_date,created_at,updated_at FROM tasks ORDER BY created_at DESC LIMIT ?"
-        ).bind(limit).all();
+        const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 200), 1), 500);
+        let sql = `SELECT t.id,t.title,t.description,t.category,t.department_id,t.assignee_id,t.status,t.priority,t.original_due_date,t.due_date,t.created_by,t.approved_by,t.approved_at,t.completed_at,t.created_at,t.updated_at,d.name AS department_name,
+          (SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id) AS assignee_names
+          FROM tasks t JOIN departments d ON d.id=t.department_id`;
+        let query = env.DB.prepare(sql);
+        if (["OWNER","MD"].includes(employee.role)) {
+          query = env.DB.prepare(sql + " ORDER BY t.created_at DESC LIMIT ?").bind(limit);
+        } else if (employee.role === "MANAGER") {
+          query = env.DB.prepare(sql + " WHERE t.department_id=? ORDER BY t.created_at DESC LIMIT ?").bind(employee.department_id, limit);
+        } else {
+          query = env.DB.prepare(sql + " WHERE (EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?) ORDER BY t.created_at DESC LIMIT ?").bind(employee.id, employee.id, limit);
+        }
+        const result = await query.all();
         return withCors(json({ data: result.results }), env);
+      }
+
+      if (url.pathname === "/api/tasks" && request.method === "POST") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        if (!["OWNER","MD","MANAGER"].includes(actor.role)) return withCors(json({ error: "Only management can create tasks." }, 403), env);
+        const body = await request.json() as any;
+        const title = String(body.title || "").trim();
+        const description = String(body.description || "").trim();
+        const category = String(body.category || "INTERNAL_OPERATIONS");
+        const departmentId = String(body.departmentId || actor.department_id || "");
+        const assigneeIds = Array.isArray(body.assigneeIds) ? [...new Set(body.assigneeIds.map((v: unknown) => String(v)))] : [];
+        const priority = String(body.priority || "MEDIUM");
+        const dueDate = body.dueDate ? String(body.dueDate) : null;
+        const categories = ["CLIENT_SERVICES","SALES_MARKETING","INTERNAL_OPERATIONS","BUSINESS_GROWTH"];
+        if (!title || title.length > 180 || !departmentId || !assigneeIds.length) return withCors(json({ error: "Enter a task title, department and at least one assignee." }, 400), env);
+        if (!categories.includes(category) || !["LOW","MEDIUM","HIGH","URGENT"].includes(priority)) return withCors(json({ error: "Choose a valid category and priority." }, 400), env);
+        if (actor.role === "MANAGER" && departmentId !== actor.department_id) return withCors(json({ error: "Managers can only create tasks in their own department." }, 403), env);
+        const dept = await env.DB.prepare("SELECT id FROM departments WHERE id=?").bind(departmentId).first();
+        if (!dept) return withCors(json({ error: "Selected department was not found." }, 400), env);
+        const placeholders = assigneeIds.map(() => "?").join(",");
+        const people = await env.DB.prepare(`SELECT id,department_id,is_active FROM employees WHERE id IN (${placeholders})`).bind(...assigneeIds).all<any>();
+        if (people.results.length !== assigneeIds.length || people.results.some((p:any) => !p.is_active || p.department_id !== departmentId)) return withCors(json({ error: "Every assignee must be an active employee in the selected department." }, 400), env);
+        const id = "tsk_" + crypto.randomUUID();
+        const now = new Date().toISOString();
+        const statements = [
+          env.DB.prepare("INSERT INTO tasks (id,title,description,category,department_id,created_by,assignee_id,status,priority,original_due_date,due_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?)").bind(id,title,description || null,category,departmentId,actor.id,assigneeIds[0],priority,dueDate,dueDate,now,now),
+          ...assigneeIds.map((personId:string) => env.DB.prepare("INSERT INTO task_assignees (task_id,employee_id,assigned_by) VALUES (?,?,?)").bind(id,personId,actor.id)),
+          env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) VALUES (?,?,?,'TASK_CREATED',?,?)").bind(crypto.randomUUID(),id,actor.id,title,"Task created"),
+          env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value) VALUES (?,?,?,'ASSIGNEES_SET',?)").bind(crypto.randomUUID(),id,actor.id,assigneeIds.join(","))
+        ];
+        await env.DB.batch(statements);
+        return withCors(json({ ok:true, id }, 201), env);
+      }
+
+      const taskMatch = url.pathname.match(/^\/api\/tasks\/([^/]+)(?:\/(activity|action))?$/);
+      if (taskMatch && request.method === "GET" && taskMatch[2] === "activity") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        const taskId = taskMatch[1];
+        const task = await env.DB.prepare("SELECT id,department_id,assignee_id FROM tasks WHERE id=?").bind(taskId).first<any>();
+        if (!task) return withCors(json({ error: "Task not found." }, 404), env);
+        const allowed = ["OWNER","MD"].includes(actor.role) || (actor.role === "MANAGER" && actor.department_id === task.department_id) || task.assignee_id === actor.id || !!(await env.DB.prepare("SELECT 1 AS ok FROM task_assignees WHERE task_id=? AND employee_id=?").bind(taskId,actor.id).first());
+        if (!allowed) return withCors(json({ error: "You do not have access to this task." }, 403), env);
+        const rows = await env.DB.prepare("SELECT a.id,a.event_type,a.old_value,a.new_value,a.reason,a.created_at,e.full_name AS actor_name FROM task_activity a JOIN employees e ON e.id=a.actor_id WHERE a.task_id=? ORDER BY a.created_at DESC").bind(taskId).all();
+        return withCors(json({ data: rows.results }), env);
+      }
+
+      if (taskMatch && request.method === "POST" && taskMatch[2] === "action") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        const taskId = taskMatch[1];
+        const task = await env.DB.prepare("SELECT * FROM tasks WHERE id=?").bind(taskId).first<any>();
+        if (!task) return withCors(json({ error: "Task not found." }, 404), env);
+        const body = await request.json() as any;
+        const action = String(body.action || "");
+        const isManager = ["OWNER","MD"].includes(actor.role) || (actor.role === "MANAGER" && actor.department_id === task.department_id);
+        const isAssignee = task.assignee_id === actor.id || !!(await env.DB.prepare("SELECT 1 AS ok FROM task_assignees WHERE task_id=? AND employee_id=?").bind(taskId,actor.id).first());
+        if (!isManager && !isAssignee) return withCors(json({ error: "You do not have access to update this task." }, 403), env);
+        const now = new Date().toISOString();
+        let update: D1PreparedStatement | null = null;
+        let eventType = "";
+        let oldValue = "";
+        let newValue = "";
+        let reason = String(body.reason || body.comment || "").trim();
+        if (action === "COMMENT") {
+          if (!reason || reason.length > 2000) return withCors(json({ error: "Enter a progress remark (up to 2,000 characters)." }, 400), env);
+          eventType = "PROGRESS_REMARK"; newValue = reason; reason = "";
+        } else if (action === "STATUS") {
+          const status = String(body.status || "");
+          if (!["IN_PROGRESS","ON_HOLD"].includes(status) || !isAssignee) return withCors(json({ error: "This status update is not permitted." }, 403), env);
+          if (["COMPLETED","CANCELLED","UNDER_REVIEW"].includes(task.status)) return withCors(json({ error: "This task cannot be moved to that status." }, 409), env);
+          oldValue = task.status; newValue = status; eventType = "STATUS_CHANGED";
+          update = env.DB.prepare("UPDATE tasks SET status=?,updated_at=? WHERE id=?").bind(status,now,taskId);
+        } else if (action === "SUBMIT_REVIEW") {
+          if (!isAssignee || !["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status)) return withCors(json({ error: "Only an assigned employee can submit active work for review." }, 403), env);
+          oldValue = task.status; newValue = "UNDER_REVIEW"; eventType = "SUBMITTED_FOR_REVIEW";
+          update = env.DB.prepare("UPDATE tasks SET status='UNDER_REVIEW',updated_at=? WHERE id=?").bind(now,taskId);
+        } else if (action === "APPROVE" || action === "REWORK") {
+          if (!isManager || task.status !== "UNDER_REVIEW") return withCors(json({ error: "Only the relevant manager can approve or return a task under review." }, 403), env);
+          if (action === "REWORK" && !reason) return withCors(json({ error: "Provide a reason for rework." }, 400), env);
+          oldValue = task.status; newValue = action === "APPROVE" ? "COMPLETED" : "REWORK_REQUIRED";
+          eventType = action === "APPROVE" ? "TASK_APPROVED" : "REWORK_REQUESTED";
+          update = action === "APPROVE"
+            ? env.DB.prepare("UPDATE tasks SET status='COMPLETED',approved_by=?,approved_at=?,completed_at=?,updated_at=? WHERE id=?").bind(actor.id,now,now,now,taskId)
+            : env.DB.prepare("UPDATE tasks SET status='REWORK_REQUIRED',approved_by=NULL,approved_at=NULL,completed_at=NULL,updated_at=? WHERE id=?").bind(now,taskId);
+        } else if (action === "CHANGE_DEADLINE") {
+          if (!isManager || !body.dueDate || !reason) return withCors(json({ error: "Management must provide a new deadline and a reason." }, 403), env);
+          oldValue = task.due_date || ""; newValue = String(body.dueDate); eventType = "DEADLINE_CHANGED";
+          update = env.DB.prepare("UPDATE tasks SET due_date=?,updated_at=? WHERE id=?").bind(newValue,now,taskId);
+        } else if (action === "CANCEL") {
+          if (!isManager || task.status === "COMPLETED") return withCors(json({ error: "Only management can cancel a task that is not completed." }, 403), env);
+          oldValue = task.status; newValue = "CANCELLED"; eventType = "TASK_CANCELLED";
+          update = env.DB.prepare("UPDATE tasks SET status='CANCELLED',updated_at=? WHERE id=?").bind(now,taskId);
+        } else {
+          return withCors(json({ error: "Unsupported task action." }, 400), env);
+        }
+        const statements = [];
+        if (update) statements.push(update);
+        statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,old_value,new_value,reason) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),taskId,actor.id,eventType,oldValue || null,newValue || null,reason || null));
+        await env.DB.batch(statements);
+        return withCors(json({ ok:true }), env);
       }
 
       if (env.ASSETS) return env.ASSETS.fetch(request);
