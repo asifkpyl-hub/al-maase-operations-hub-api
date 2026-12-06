@@ -208,16 +208,16 @@ export default function App() {
     const columns=["Activity ID","Task ID","Task title","Department","Actor","Event","Previous value","New value","Reason","Date"];
     const fields=["id","task_id","task_title","department_name","actor_name","event_type","old_value","new_value","reason","created_at"];
     const quote=(v:any)=>'"'+String(v??"").replace(/"/g,'""')+'"';
-    const csv=[columns.map(quote).join(","),...reportActivityRows.map(row=>fields.map(k=>quote(row[k])).join(","))].join("\\r\\n");
-    const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Activity_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
+    const csv=[columns.map(quote).join(","),...reportActivityRows.map(row=>fields.map(k=>quote(row[k])).join(","))].join("\r\n");
+    const blob=new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Activity_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
   }
   function downloadTaskCsv() {
     if(!reportRows.length){setNotice("Generate a report with records before downloading.");return;}
     const columns=["Task ID","Task title","Department","Assignees","Category","Status","Priority","Created date","Original deadline","Current deadline","Completed at","Approved by"];
     const fields=["id","title","department_name","assignees","category","status","priority","created_at","original_due_date","due_date","completed_at","approved_by_name"];
     const quote=(v:any)=>'"'+String(v??"").replace(/"/g,'""')+'"';
-    const csv=[columns.map(quote).join(","),...reportRows.map(row=>fields.map(k=>quote(row[k])).join(","))].join("\\r\\n");
-    const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Task_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
+    const csv=[columns.map(quote).join(","),...reportRows.map(row=>fields.map(k=>quote(row[k])).join(","))].join("\r\n");
+    const blob=new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Task_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
   }
   useEffect(() => { if (employee) { void loadTasks(); if (["OWNER","MD","MANAGER"].includes(employee.role)) void loadAdministration(); } }, [employee]);
   useEffect(() => { if(employee && activeView === "performance") void loadAnalytics(); }, [employee,activeView]);
