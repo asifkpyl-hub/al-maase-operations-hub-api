@@ -1,8 +1,8 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Activity, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Clock3, LogOut, ShieldCheck } from "lucide-react";
+import { Activity, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Clock3, LogOut, ShieldCheck, Plus } from "lucide-react";
 
 type Employee = { id: string; fullName: string; email: string; role: string; departmentId: string | null };
-type Task = { id: string; title: string; category: string; department_id: string; assignee_id: string; status: string; priority: string; due_date: string | null };
+type Task = { id: string; title: string; description?: string | null; category: string; department_id: string; assignee_id: string; assignee_names?: string; department_name?: string; status: string; priority: string; due_date: string | null };
 
 const API = "";
 
@@ -34,6 +34,16 @@ export default function App() {
   const [newEmployeeRole, setNewEmployeeRole] = useState("EXECUTIVE");
   const [newEmployeeDepartment, setNewEmployeeDepartment] = useState("");
   const [savingEmployee, setSavingEmployee] = useState(false);
+  const [taskFormOpen, setTaskFormOpen] = useState(false);
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskDescription, setTaskDescription] = useState("");
+  const [taskDepartment, setTaskDepartment] = useState("");
+  const [taskAssignees, setTaskAssignees] = useState<string[]>([]);
+  const [taskCategory, setTaskCategory] = useState("CLIENT_SERVICES");
+  const [taskPriority, setTaskPriority] = useState("MEDIUM");
+  const [taskDueDate, setTaskDueDate] = useState("");
+  const [savingTask, setSavingTask] = useState(false);
+  const [taskFilter, setTaskFilter] = useState("ALL");
 
   async function loadSession() {
     try {
@@ -83,6 +93,23 @@ export default function App() {
     }
   }
 
+  async function createTask(e: FormEvent) {
+    e.preventDefault(); setSavingTask(true); setNotice("");
+    try {
+      const response = await fetch("/api/tasks", { method:"POST", credentials:"same-origin", headers:{"content-type":"application/json"}, body:JSON.stringify({title:taskTitle,description:taskDescription,category:taskCategory,departmentId:taskDepartment || employee?.departmentId,assigneeIds:taskAssignees,priority:taskPriority,dueDate:taskDueDate || null}) });
+      const data = await response.json(); if (!response.ok) throw new Error(data.error || "Task could not be created.");
+      setTaskTitle(""); setTaskDescription(""); setTaskAssignees([]); setTaskDueDate(""); setTaskFormOpen(false); setNotice("Task created and assigned."); await loadTasks();
+    } catch (e) { setNotice(e instanceof Error ? e.message : "Task could not be created."); } finally { setSavingTask(false); }
+  }
+
+  async function updateTask(taskId: string, action: string, extra: Record<string,string> = {}) {
+    const response = await fetch("/api/tasks/" + taskId + "/action", {method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({action,...extra})});
+    const data = await response.json(); if (!response.ok) { setNotice(data.error || "Task update failed."); return; }
+    setNotice("Task updated."); await loadTasks();
+  }
+
+  async function addTaskRemark(taskId: string) { const comment = window.prompt("Enter progress remark:"); if (comment?.trim()) await updateTask(taskId,"COMMENT",{comment:comment.trim()}); }
+
   async function addEmployee(e: FormEvent) {
     e.preventDefault();
     setNotice("");
@@ -117,7 +144,7 @@ export default function App() {
     }
   }
 
-  useEffect(() => { if (employee) { void loadTasks(); if (employee.role === "OWNER" || employee.role === "MD") void loadAdministration(); } }, [employee]);
+  useEffect(() => { if (employee) { void loadTasks(); if (["OWNER","MD","MANAGER"].includes(employee.role)) void loadAdministration(); } }, [employee]);
 
   async function login(e: FormEvent) {
     e.preventDefault();
@@ -262,9 +289,33 @@ export default function App() {
         <div className="department-grid">{departments.map((department, index) => <article className="department-card" key={department.id}><span className="department-number">0{index + 1}</span><h4>{department.name}</h4><p>{managedEmployees.filter(person => person.department_id === department.id).length} team members</p></article>)}</div>
         <p className="form-hint">Department names are currently fixed to the approved company structure to keep reporting consistent.</p>
       </section> : <section className="content-card admin-page">
-        <div className="content-heading"><div><h3>Task Register</h3><p>Task creation and assignment will be enabled in the next workflow stage.</p></div><span className="live-pill">DATABASE CONNECTED</span></div>
-        {tasks.length ? <div className="task-list">{tasks.map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>The task register is connected. Task creation is the next workflow stage.</p></div>}
-      </section>}
+        <div className="content-heading"><div><h3>Task Register</h3><p>Create, assign and monitor company work.</p></div>{["OWNER","MD","MANAGER"].includes(employee.role) && <button className="primary-action" onClick={() => setTaskFormOpen(v => !v)}><Plus size={15}/>{taskFormOpen ? "Close form" : "Create task"}</button>}</div>
+        {notice && <div className="admin-notice">{notice}</div>}
+        {taskFormOpen && <form className="employee-form" onSubmit={createTask}>
+          <div className="form-grid">
+            <label>Task title<input required value={taskTitle} onChange={e => setTaskTitle(e.target.value)} placeholder="Task title"/></label>
+            <label>Department<select required value={taskDepartment || (employee.role === "MANAGER" ? employee.departmentId || "" : "")} onChange={e => {setTaskDepartment(e.target.value);setTaskAssignees([]);}}><option value="">Select department</option>{departments.filter(d => employee.role !== "MANAGER" || d.id === employee.departmentId).map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+            <label>Category<select value={taskCategory} onChange={e => setTaskCategory(e.target.value)}><option value="CLIENT_SERVICES">Client Services</option><option value="SALES_MARKETING">Sales & Marketing</option><option value="INTERNAL_OPERATIONS">Internal Operations</option><option value="BUSINESS_GROWTH">Business Growth</option></select></label>
+            <label>Priority<select value={taskPriority} onChange={e => setTaskPriority(e.target.value)}><option>LOW</option><option>MEDIUM</option><option>HIGH</option><option>URGENT</option></select></label>
+            <label>Deadline<input type="date" value={taskDueDate} onChange={e => setTaskDueDate(e.target.value)}/></label>
+          </div>
+          <label className="wide-label">Description<textarea rows={3} value={taskDescription} onChange={e => setTaskDescription(e.target.value)}/></label>
+          <div className="assignee-picker"><strong>Assign to team members</strong>{managedEmployees.filter(p => p.is_active && p.department_id === (taskDepartment || (employee.role === "MANAGER" ? employee.departmentId : "")) && p.role !== "OWNER").map(person => <label className="assignee-option" key={person.id}><input type="checkbox" checked={taskAssignees.includes(person.id)} onChange={e => setTaskAssignees(current => e.target.checked ? [...current,person.id] : current.filter(id => id !== person.id))}/>{person.full_name} <small>{person.role}</small></label>)}</div>
+          <button className="primary-action" type="submit" disabled={savingTask || !taskAssignees.length}>{savingTask ? "Creating…" : "Create and assign"}</button>
+        </form>}
+        <div className="task-toolbar"><label>Filter status<select value={taskFilter} onChange={e => setTaskFilter(e.target.value)}><option value="ALL">All tasks</option>{["ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v => <option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label></div>
+        {tasks.filter(t => taskFilter === "ALL" || t.status === taskFilter).length ? <div className="task-list">{tasks.filter(t => taskFilter === "ALL" || t.status === taskFilter).map(task => <article className="task-card" key={task.id}>
+          <div className="task-row"><div className="task-title"><strong>{task.title}</strong><span>{task.category.replaceAll("_"," ")} · {task.department_name || ""}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No deadline"}</span></div>
+          <p className="task-assignees">Assigned: {task.assignee_names || task.assignee_id}</p>
+          <div className="task-actions">
+            {["ASSIGNED","IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && <button onClick={() => updateTask(task.id,"STATUS",{status:"IN_PROGRESS"})}>Start / Resume</button>}
+            {["ASSIGNED","IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && <button onClick={() => updateTask(task.id,"SUBMIT_REVIEW")}>Submit for review</button>}
+            {task.status === "UNDER_REVIEW" && ["OWNER","MD","MANAGER"].includes(employee.role) && <><button onClick={() => updateTask(task.id,"APPROVE")}>Approve</button><button onClick={() => {const reason=window.prompt("Reason for rework:");if(reason?.trim())void updateTask(task.id,"REWORK",{reason:reason.trim()});}}>Request rework</button></>}
+            {task.status !== "COMPLETED" && task.status !== "CANCELLED" && <button onClick={() => addTaskRemark(task.id)}>Add progress remark</button>}
+            <button onClick={async () => {const response=await fetch("/api/tasks/"+task.id+"/activity",{credentials:"same-origin"});const data=await response.json();window.alert((data.data || []).map((a:any)=>a.event_type+" — "+a.actor_name+" — "+(a.new_value || a.reason || "")).join("\n") || "No activity yet.");}}>View activity</button>
+          </div>
+        </article>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks found</strong><p>Create a task or change the status filter.</p></div>}
+      </section>      </section>}
     </main>
   </div>;
 }
