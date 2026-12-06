@@ -5,8 +5,13 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      apply_d1_migrations:
+        description: "Apply the reviewed, additive D1 migrations to production"
+        required: true
+        type: boolean
+        default: false
       confirm_production_deploy:
-        description: "Tick only after D1 migrations are reviewed and applied"
+        description: "Deploy the Worker only after production D1 migrations succeed"
         required: true
         type: boolean
         default: false
@@ -36,20 +41,34 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      - name: Validate all D1 migrations against a clean local database
+        run: npx --yes wrangler@4 d1 migrations apply al-maase-operations-hub --local
+
       - name: Validate Worker deployment bundle (dry run)
         run: npx --yes wrangler@4 deploy --dry-run
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      - name: Apply D1 migrations to production
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply_d1_migrations }}
+        run: npx --yes wrangler@4 d1 migrations apply al-maase-operations-hub --remote
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Deploy Worker and static assets
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_production_deploy }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply_d1_migrations && inputs.confirm_production_deploy }}
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy
 
-      - name: Deployment not requested
-        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.confirm_production_deploy }}
-        run: echo "Validation completed. Production deployment was not requested."
+      - name: Validation only
+        if: ${{ github.event_name == 'workflow_dispatch' && !inputs.apply_d1_migrations }}
+        run: echo "Validation completed. No production migration or deployment was requested."
+
+      - name: Migration applied; deployment not requested
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.apply_d1_migrations && !inputs.confirm_production_deploy }}
+        run: echo "Production migrations were applied. Worker deployment was not requested."
