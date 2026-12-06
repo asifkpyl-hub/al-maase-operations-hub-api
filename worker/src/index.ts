@@ -90,7 +90,6 @@ export default {
       if (url.pathname === "/api/analytics" && request.method === "GET") {
         const actor = await authenticatedEmployee(request, env);
         if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
-        const scope = actor.role === "MANAGER" ? "department" : actor.role === "EXECUTIVE" ? "employee" : "company";
         const scopeClause = actor.role === "MANAGER" ? "t.department_id=?" : actor.role === "EXECUTIVE" ? "(EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?)" : "1=1";
         const scopeValues = actor.role === "MANAGER" ? [actor.department_id] : actor.role === "EXECUTIVE" ? [actor.id,actor.id] : [];
         const taskRows = await env.DB.prepare(`SELECT t.id,t.title,t.status,t.priority,t.due_date,t.created_at,t.completed_at,t.original_due_date,t.department_id,d.name AS department_name,t.assignee_id,
@@ -434,8 +433,8 @@ async function runGoogleSheetsBackup(env:Env,periodType:"WEEKLY"|"MONTHLY",force
   const runId=prior?.id||crypto.randomUUID();
   await env.DB.prepare("INSERT INTO backup_runs (id,period_type,period_key,status,started_at,error_message) VALUES (?,?,?,'RUNNING',?,NULL) ON CONFLICT(period_type,period_key) DO UPDATE SET status='RUNNING',started_at=excluded.started_at,error_message=NULL").bind(runId,periodType,key,new Date().toISOString()).run();
   try{
-    const tasks=await env.DB.prepare("SELECT t.id,t.title,d.name AS department_name,COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),assignee.full_name,'') AS assignees,t.category,t.status,t.priority,t.created_at,t.original_due_date,t.due_date,t.completed_at FROM tasks t JOIN departments d ON d.id=t.department_id LEFT JOIN employees assignee ON assignee.id=t.assignee_id WHERE t.created_at>=? AND t.created_at<? ORDER BY t.created_at").bind(startIso,endIso).all<any>();
-    const activities=await env.DB.prepare("SELECT a.id,a.task_id,e.full_name AS actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at FROM task_activity a LEFT JOIN employees e ON e.id=a.actor_id WHERE a.created_at>=? AND a.created_at<? ORDER BY a.created_at").bind(startIso,endIso).all<any>();
+    const tasks=await env.DB.prepare("SELECT t.id,t.title,d.name AS department_name,COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),assignee.full_name,'') AS assignees,t.category,t.status,t.priority,t.created_at,t.original_due_date,t.due_date,t.completed_at FROM tasks t JOIN departments d ON d.id=t.department_id LEFT JOIN employees assignee ON assignee.id=t.assignee_id WHERE datetime(t.created_at)>=datetime(?) AND datetime(t.created_at)<datetime(?) ORDER BY t.created_at").bind(startIso,endIso).all<any>();
+    const activities=await env.DB.prepare("SELECT a.id,a.task_id,e.full_name AS actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at FROM task_activity a LEFT JOIN employees e ON e.id=a.actor_id WHERE datetime(a.created_at)>=datetime(?) AND datetime(a.created_at)<datetime(?) ORDER BY a.created_at").bind(startIso,endIso).all<any>();
     const taskRows=(tasks.results||[]).map((t:any)=>[t.id,t.title,t.department_name,t.assignees,t.category,t.status,t.priority,t.created_at,t.original_due_date,t.due_date,t.completed_at]);
     const activityRows=(activities.results||[]).map((a:any)=>[a.id,a.task_id,a.actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at]);
     const token=await googleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON);
