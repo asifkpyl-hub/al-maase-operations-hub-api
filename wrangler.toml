@@ -17,5 +17,5 @@ not_found_handling = "single-page-application"
 crons = ["0 3 * * 1", "0 4 1 * *", "0 5 * * *"]
 
 [vars]
-ALLOWED_ORIGIN = "http://localhost:5173"
+ALLOWED_ORIGIN = "https://al-maase-operations-hub-api.asifkpyl.workers.dev"
 GOOGLE_SHEETS_SPREADSHEET_ID = "1cswdoDzKtgw4OLpN-wn00Faqs8neGwpYrqYF5CSJh-k"
