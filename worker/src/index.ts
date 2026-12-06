@@ -599,39 +599,54 @@ async function runGoogleSheetsBackup(env:Env,periodType:"WEEKLY"|"MONTHLY",force
 
 
 async function runDailyOperationsAutomation(env:Env):Promise<void>{
+  // Daily reminders are idempotent: each task/employee/event/date combination is unique.
   const today=new Date().toISOString().slice(0,10);
-  const rules=await env.DB.prepare("SELECT * FROM recurring_task_rules WHERE is_active=1 AND next_run_on<=? ORDER BY next_run_on LIMIT 100").bind(today).all<any>();
-  for(const rule of rules.results||[]){
-    const runDate=rule.next_run_on;
-    const existing=await env.DB.prepare("SELECT id FROM tasks WHERE id=?").bind("rec_"+rule.id+"_"+runDate).first();
-    if(!existing){
-      const id="rec_"+rule.id+"_"+runDate,now=new Date().toISOString();
-      const due=new Date(runDate+"T12:00:00Z");due.setUTCDate(due.getUTCDate()+Number(rule.due_offset_days||0));
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO tasks (id,title,description,category,department_id,created_by,assignee_id,status,priority,original_due_date,due_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?)").bind(id,rule.title,rule.description,rule.category,rule.department_id,rule.created_by,rule.assignee_id,rule.priority,due.toISOString().slice(0,10),due.toISOString().slice(0,10),now,now),
-        env.DB.prepare("INSERT INTO task_assignees (task_id,employee_id,assigned_by) VALUES (?,?,?)").bind(id,rule.assignee_id,rule.created_by),
-        env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) VALUES (?,?,?,'TASK_CREATED',?,'Generated from recurring schedule')").bind(crypto.randomUUID(),id,rule.created_by,rule.title),
-        env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'TASK_ASSIGNED',?,?,?)").bind(crypto.randomUUID(),rule.assignee_id,id,"Recurring task assigned: "+rule.title,"A scheduled task has been generated. Deadline: "+due.toISOString().slice(0,10),"ASSIGNED:"+id+":"+rule.assignee_id)
-      ]);
-    }
-    const next=new Date(runDate+"T12:00:00Z");
-    if(rule.frequency==="DAILY")next.setUTCDate(next.getUTCDate()+1);
-    else if(rule.frequency==="WEEKLY")next.setUTCDate(next.getUTCDate()+7);
-    else next.setUTCMonth(next.getUTCMonth()+1);
-    await env.DB.prepare("UPDATE recurring_task_rules SET next_run_on=? WHERE id=?").bind(next.toISOString().slice(0,10),rule.id).run();
-  }
-  const dueTasks=await env.DB.prepare("SELECT t.id,t.title,t.due_date,t.status,t.department_id,ta.employee_id FROM tasks t JOIN task_assignees ta ON ta.task_id=t.id WHERE t.due_date IS NOT NULL AND t.status NOT IN ('COMPLETED','CANCELLED') AND (date(t.due_date)=date(?,'+1 day') OR date(t.due_date)<date(?)) LIMIT 2000").bind(today,today).all<any>();
+  const dueTasks=await env.DB.prepare(`
+    SELECT t.id,t.title,t.due_date,t.status,t.department_id,
+      COALESCE(ta.employee_id,t.assignee_id) AS employee_id
+    FROM tasks t
+    LEFT JOIN task_assignees ta ON ta.task_id=t.id
+    WHERE t.due_date IS NOT NULL
+      AND t.status NOT IN ('COMPLETED','CANCELLED')
+      AND (
+        date(t.due_date)=date(?,'+1 day')
+        OR date(t.due_date)<date(?)
+      )
+    LIMIT 4000
+  `).bind(today,today).all<any>();
+
   for(const task of dueTasks.results||[]){
-    const overdue=task.due_date<today,type=overdue?"TASK_OVERDUE":"DEADLINE_REMINDER";
-    if(overdue){
+    const overdue=task.due_date<today;
+    const type=overdue?"TASK_OVERDUE":"DEADLINE_REMINDER";
+    const key=type+":"+task.id+":"+task.employee_id+":"+today;
+    await env.DB.prepare(`
+      INSERT OR IGNORE INTO app_notifications
+      (id,employee_id,task_id,notification_type,title,message,dedupe_key)
+      VALUES (?,?,?,?,?,?,?)
+    `).bind(
+      crypto.randomUUID(),task.employee_id,task.id,type,
+      overdue?"Task overdue: "+task.title:"Deadline tomorrow: "+task.title,
+      overdue?"This task passed its deadline ("+task.due_date+"). Please update its status and progress.":"This task is due tomorrow ("+task.due_date+"). Please plan its completion.",
+      key
+    ).run();
+
+    // Escalate only once the task is at least two calendar days overdue.
+    if(overdue && task.due_date<=new Date(Date.now()-2*86400000).toISOString().slice(0,10)){
       const managers=await env.DB.prepare("SELECT id FROM employees WHERE is_active=1 AND (role IN ('OWNER','MD') OR (role='MANAGER' AND department_id=?))").bind(task.department_id).all<any>();
       for(const manager of managers.results||[]){
-        const escalationKey="ESCALATION:"+task.id+":"+manager.id+":"+today;
-        await env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'OVERDUE_ESCALATION',?,?,?)").bind(crypto.randomUUID(),manager.id,task.id,"Overdue task requires attention: "+task.title,"Assigned employee has an overdue task. Original deadline: "+task.due_date+". Please review workload and follow up.",escalationKey).run();
+        const escalationKey="ESCALATION:"+task.id+":"+manager.id;
+        await env.DB.prepare(`
+          INSERT OR IGNORE INTO app_notifications
+          (id,employee_id,task_id,notification_type,title,message,dedupe_key)
+          VALUES (?,?,?,'OVERDUE_ESCALATION',?,?,?)
+        `).bind(
+          crypto.randomUUID(),manager.id,task.id,
+          "Escalation: task overdue by 2+ days — "+task.title,
+          "This task is at least two days overdue (deadline: "+task.due_date+"). Please follow up with the assignee.",
+          escalationKey
+        ).run();
       }
     }
-    const key=type+":"+task.id+":"+task.employee_id+":"+today;
-    await env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),task.employee_id,task.id,type,overdue?"Task overdue: "+task.title:"Deadline tomorrow: "+task.title,overdue?"This task passed its deadline ("+task.due_date+"). Please update its status and progress.":"This task is due tomorrow ("+task.due_date+"). Please plan its completion.",key).run();
   }
 }
 
