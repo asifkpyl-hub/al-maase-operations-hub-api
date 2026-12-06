@@ -104,7 +104,7 @@ export default {
           return withCors(json({ok:true}),env);
         }
         if(resource==="templates" && request.method==="GET"){
-          const result=actor.role==="MANAGER"
+          const result=["MANAGER","EXECUTIVE"].includes(actor.role)
             ? await env.DB.prepare("SELECT x.*,d.name AS department_name FROM task_templates x JOIN departments d ON d.id=x.department_id WHERE x.department_id=? ORDER BY x.created_at DESC").bind(actor.department_id).all<any>()
             : await env.DB.prepare("SELECT x.*,d.name AS department_name FROM task_templates x JOIN departments d ON d.id=x.department_id ORDER BY x.created_at DESC").all<any>();
           return withCors(json({data:result.results||[]}),env);
@@ -123,7 +123,9 @@ export default {
         if(resource==="recurring" && request.method==="GET"){
           const result=actor.role==="MANAGER"
             ? await env.DB.prepare("SELECT r.*,d.name AS department_name,e.full_name AS assignee_name FROM recurring_task_rules r JOIN departments d ON d.id=r.department_id JOIN employees e ON e.id=r.assignee_id WHERE r.department_id=? ORDER BY r.next_run_on").bind(actor.department_id).all<any>()
-            : await env.DB.prepare("SELECT r.*,d.name AS department_name,e.full_name AS assignee_name FROM recurring_task_rules r JOIN departments d ON d.id=r.department_id JOIN employees e ON e.id=r.assignee_id ORDER BY r.next_run_on").all<any>();
+            : actor.role==="EXECUTIVE"
+              ? await env.DB.prepare("SELECT r.*,d.name AS department_name,e.full_name AS assignee_name FROM recurring_task_rules r JOIN departments d ON d.id=r.department_id JOIN employees e ON e.id=r.assignee_id WHERE r.assignee_id=? ORDER BY r.next_run_on").bind(actor.id).all<any>()
+              : await env.DB.prepare("SELECT r.*,d.name AS department_name,e.full_name AS assignee_name FROM recurring_task_rules r JOIN departments d ON d.id=r.department_id JOIN employees e ON e.id=r.assignee_id ORDER BY r.next_run_on").all<any>();
           return withCors(json({data:result.results||[]}),env);
         }
         if(resource==="recurring" && request.method==="POST"){
