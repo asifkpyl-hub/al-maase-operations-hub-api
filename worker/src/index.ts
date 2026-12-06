@@ -132,6 +132,7 @@ export default {
         if(params.get("from")){clauses.push("date(t.created_at)>=date(?)");values.push(params.get("from"));}
         if(params.get("to")){clauses.push("date(t.created_at)<=date(?)");values.push(params.get("to"));}
         if(params.get("status")){clauses.push("t.status=?");values.push(params.get("status"));}
+        if(params.get("overdue")==="1"){clauses.push("t.status NOT IN ('COMPLETED','CANCELLED') AND t.due_date IS NOT NULL AND date(t.due_date)<date('now')");}
         const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
         const result=await env.DB.prepare(`SELECT t.id,t.title,t.description,t.category,t.status,t.priority,t.due_date,t.original_due_date,t.created_at,t.completed_at,t.approved_at,d.name AS department_name,
           COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),assignee.full_name,'') AS assignees,
@@ -201,6 +202,22 @@ export default {
           env.DB.prepare("DELETE FROM auth_sessions WHERE employee_id=?").bind(employeeId)
         ]);
         return withCors(json({ ok:true, employee:{id:target.id,fullName:target.full_name,email:target.email}, temporaryPassword }), env);
+      }
+
+      if (url.pathname === "/api/reports/activity" && request.method === "GET") {
+        const actor=await authenticatedEmployee(request,env);
+        if(!actor)return withCors(json({error:"Authentication required."},401),env);
+        const params=url.searchParams;const clauses:string[]=[];const values:any[]=[];
+        if(actor.role==="MANAGER"){clauses.push("t.department_id=?");values.push(actor.department_id);}
+        else if(actor.role==="EXECUTIVE"){clauses.push("(EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?)");values.push(actor.id,actor.id);}
+        if(params.get("departmentId")&&["OWNER","MD"].includes(actor.role)){clauses.push("t.department_id=?");values.push(params.get("departmentId"));}
+        if(params.get("employeeId")&&actor.role!=="EXECUTIVE"){clauses.push("(EXISTS (SELECT 1 FROM task_assignees tx WHERE tx.task_id=t.id AND tx.employee_id=?) OR t.assignee_id=?)");values.push(params.get("employeeId"),params.get("employeeId"));}
+        if(params.get("from")){clauses.push("date(a.created_at)>=date(?)");values.push(params.get("from"));}
+        if(params.get("to")){clauses.push("date(a.created_at)<=date(?)");values.push(params.get("to"));}
+        const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
+        const result=await env.DB.prepare(`SELECT a.id,a.task_id,t.title AS task_title,d.name AS department_name,e.full_name AS actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at
+          FROM task_activity a JOIN tasks t ON t.id=a.task_id JOIN departments d ON d.id=t.department_id LEFT JOIN employees e ON e.id=a.actor_id ${where} ORDER BY a.created_at DESC LIMIT 10000`).bind(...values).all<any>();
+        return withCors(json({data:result.results||[]}),env);
       }
 
       if (url.pathname === "/api/backups/logs" && request.method === "GET") {
