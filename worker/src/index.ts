@@ -251,7 +251,9 @@ export default {
       if (env.ASSETS) return env.ASSETS.fetch(request);
       return withCors(json({ error: "Not found." }, 404), env);
     } catch (error) {
-      return withCors(json({ error: "Request could not be completed." }, 500), env);
+      const incidentId = crypto.randomUUID();
+      console.error("Operations API request failed", { incidentId, path: new URL(request.url).pathname, method: request.method, error: error instanceof Error ? error.message : String(error) });
+      return withCors(json({ error: "Request could not be completed. Please share reference " + incidentId + " with the administrator.", incidentId }, 500), env);
     }
   },
   async scheduled(_controller: ScheduledController, _env: Env, _ctx: ExecutionContext): Promise<void> {
