@@ -34,6 +34,8 @@ export default function App() {
   const [newEmployeeRole, setNewEmployeeRole] = useState("EXECUTIVE");
   const [newEmployeeDepartment, setNewEmployeeDepartment] = useState("");
   const [savingEmployee, setSavingEmployee] = useState(false);
+  const [resetCredential, setResetCredential] = useState<{ fullName: string; email: string; password: string } | null>(null);
+  const [resettingEmployeeId, setResettingEmployeeId] = useState<string | null>(null);
   const [taskFormOpen, setTaskFormOpen] = useState(false);
   const [taskTitle, setTaskTitle] = useState("");
   const [taskDescription, setTaskDescription] = useState("");
@@ -141,6 +143,27 @@ export default function App() {
       setNotice(e instanceof Error ? e.message : "Employee account could not be created.");
     } finally {
       setSavingEmployee(false);
+    }
+  }
+
+  async function resetEmployeePassword(person: any) {
+    if (!window.confirm(`Reset the password for ${person.full_name}? Their existing sessions will be signed out.`)) return;
+    setNotice("");
+    setResetCredential(null);
+    setResettingEmployeeId(person.id);
+    try {
+      const response = await fetch(`/api/employees/${encodeURIComponent(person.id)}/reset-password`, {
+        method: "POST",
+        credentials: "same-origin"
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Password reset could not be completed.");
+      setResetCredential({ fullName: data.employee.fullName, email: data.employee.email, password: data.temporaryPassword });
+      setNotice("Temporary password generated. Copy it now and share it securely with the employee.");
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Password reset could not be completed.");
+    } finally {
+      setResettingEmployeeId(null);
     }
   }
 
@@ -278,9 +301,10 @@ export default function App() {
           <p className="form-hint">Passwords are securely hashed. Share the temporary password with the employee through a private channel.</p>
           <button className="primary-action" type="submit" disabled={savingEmployee}>{savingEmployee ? "Creating account…" : "Create employee account"}</button>
         </form>}
-        <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Employee</th><th>Email</th><th>Department</th><th>Role</th><th>Status</th></tr></thead><tbody>
-          {managedEmployees.map(person => <tr key={person.id}><td>{person.full_name}</td><td>{person.email}</td><td>{person.department_name || "Company-wide"}</td><td>{person.role}</td><td><span className={person.is_active ? "employee-active" : "employee-inactive"}>{person.is_active ? "Active" : "Inactive"}</span></td></tr>)}
-          {!managedEmployees.length && <tr><td colSpan={5} className="table-empty">No employee accounts found.</td></tr>}
+        {resetCredential && <div className="temporary-password-card" role="status"><strong>Temporary password for {resetCredential.fullName}</strong><p>{resetCredential.email}</p><div className="temporary-password-value"><code>{resetCredential.password}</code><button type="button" onClick={() => { void navigator.clipboard.writeText(resetCredential.password); setNotice("Temporary password copied. Share it through a secure private channel."); }}>Copy password</button></div><small>This password is shown only once. Share it privately; the employee should change it after signing in.</small><button type="button" className="dismiss-password" onClick={() => setResetCredential(null)}>Hide password</button></div>}
+        <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Employee</th><th>Email</th><th>Department</th><th>Role</th><th>Status</th>{employee.role === "OWNER" && <th>Security</th>}</tr></thead><tbody>
+          {managedEmployees.map(person => <tr key={person.id}><td>{person.full_name}</td><td>{person.email}</td><td>{person.department_name || "Company-wide"}</td><td>{person.role}</td><td><span className={person.is_active ? "employee-active" : "employee-inactive"}>{person.is_active ? "Active" : "Inactive"}</span></td>{employee.role === "OWNER" && <td><button className="reset-password-button" disabled={!person.is_active || resettingEmployeeId === person.id} onClick={() => void resetEmployeePassword(person)}>{resettingEmployeeId === person.id ? "Resetting…" : "Reset password"}</button></td>}</tr>)}
+          {!managedEmployees.length && <tr><td colSpan={employee.role === "OWNER" ? 6 : 5} className="table-empty">No employee accounts found.</td></tr>}
         </tbody></table></div>
         <p className="form-hint">Owner accounts are not created here. Use this page for MD, department manager and executive accounts.</p>
       </section> : activeView === "departments" ? <section className="content-card admin-page">
