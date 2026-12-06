@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Activity, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Clock3, LogOut, ShieldCheck, Plus } from "lucide-react";
+import { Activity, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Clock3, LogOut, ShieldCheck, Plus, BarChart3, FileSpreadsheet, FileText, Download } from "lucide-react";
 
 type Employee = { id: string; fullName: string; email: string; role: string; departmentId: string | null };
 type Task = { id: string; title: string; description?: string | null; category: string; department_id: string; assignee_id: string; assignee_names?: string; department_name?: string; status: string; priority: string; due_date: string | null };
@@ -24,7 +24,7 @@ export default function App() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [ownerName, setOwnerName] = useState("");
   const [bootstrapSecret, setBootstrapSecret] = useState("");
-  const [activeView, setActiveView] = useState<"overview" | "tasks" | "employees" | "departments">("overview");
+  const [activeView, setActiveView] = useState<"overview" | "tasks" | "employees" | "departments" | "performance" | "reports">("overview");
   const [managedEmployees, setManagedEmployees] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [employeeFormOpen, setEmployeeFormOpen] = useState(false);
@@ -46,6 +46,14 @@ export default function App() {
   const [taskDueDate, setTaskDueDate] = useState("");
   const [savingTask, setSavingTask] = useState(false);
   const [taskFilter, setTaskFilter] = useState("ALL");
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [reportRows, setReportRows] = useState<any[]>([]);
+  const [reportFrom, setReportFrom] = useState("");
+  const [reportTo, setReportTo] = useState("");
+  const [reportDepartment, setReportDepartment] = useState("");
+  const [reportEmployee, setReportEmployee] = useState("");
+  const [reportStatus, setReportStatus] = useState("");
+  const [reportLoading, setReportLoading] = useState(false);
 
   async function loadSession() {
     try {
@@ -167,7 +175,27 @@ export default function App() {
     }
   }
 
+
+  async function loadAnalytics() {
+    try { const response=await fetch("/api/analytics",{credentials:"same-origin"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Performance data could not be loaded.");setAnalytics(data); }
+    catch(e){setNotice(e instanceof Error?e.message:"Performance data could not be loaded.");}
+  }
+  async function generateReport() {
+    setReportLoading(true);setNotice("");
+    try { const params=new URLSearchParams();if(reportFrom)params.set("from",reportFrom);if(reportTo)params.set("to",reportTo);if(reportDepartment)params.set("departmentId",reportDepartment);if(reportEmployee)params.set("employeeId",reportEmployee);if(reportStatus)params.set("status",reportStatus);
+      const response=await fetch("/api/reports/tasks?"+params.toString(),{credentials:"same-origin"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Report could not be generated.");setReportRows(data.data||[]);setNotice("Report generated: "+(data.data||[]).length+" task records.");
+    }catch(e){setNotice(e instanceof Error?e.message:"Report could not be generated.");}finally{setReportLoading(false);}
+  }
+  function downloadTaskCsv() {
+    if(!reportRows.length){setNotice("Generate a report with records before downloading.");return;}
+    const columns=["Task ID","Task title","Department","Assignees","Category","Status","Priority","Created date","Original deadline","Current deadline","Completed at","Approved by"];
+    const fields=["id","title","department_name","assignees","category","status","priority","created_at","original_due_date","due_date","completed_at","approved_by_name"];
+    const quote=(v:any)=>'"'+String(v??"").replace(/"/g,'""')+'"';
+    const csv=[columns.map(quote).join(","),...reportRows.map(row=>fields.map(k=>quote(row[k])).join(","))].join("\\r\\n");
+    const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Task_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
+  }
   useEffect(() => { if (employee) { void loadTasks(); if (["OWNER","MD","MANAGER"].includes(employee.role)) void loadAdministration(); } }, [employee]);
+  useEffect(() => { if(employee && activeView === "performance") void loadAnalytics(); }, [employee,activeView]);
 
   async function login(e: FormEvent) {
     e.preventDefault();
@@ -265,6 +293,8 @@ export default function App() {
       <div className="nav-caption">WORKSPACE</div>
       <button className={"nav-item " + (activeView === "overview" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("overview"); }}><Activity size={17}/> Overview</button>
       <button className={"nav-item " + (activeView === "tasks" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("tasks"); }}><ClipboardList size={17}/> Task Register</button>
+      <button className={"nav-item " + (activeView === "performance" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("performance"); }}><BarChart3 size={17}/> Performance</button>
+      <button className={"nav-item " + (activeView === "reports" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("reports"); }}><FileSpreadsheet size={17}/> Reports</button>
       {(employee.role === "OWNER" || employee.role === "MD") && <>
         <div className="nav-section"><div className="nav-caption">ADMINISTRATION</div></div>
         <button className={"nav-item " + (activeView === "employees" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("employees"); }}><span className="nav-dot"/> Employees</button>
@@ -273,7 +303,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="avatar">{employee.fullName.slice(0,1).toUpperCase()}</div><div className="profile-text"><strong>{employee.fullName}</strong><span>{employee.role}</span></div><button className="icon-button" title="Sign out" onClick={logout}><LogOut size={16}/></button></div>
     </aside>
     <main className="app-main">
-      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>{activeView === "overview" ? "Operations overview" : activeView === "tasks" ? "Task Register" : activeView === "employees" ? "Employee Register" : "Departments"}</h1><p>{activeView === "overview" ? "Welcome back, " + employee.fullName.split(" ")[0] + "." : activeView === "tasks" ? "Track responsibilities, priorities and delivery." : activeView === "employees" ? "Manage company users, roles and department access." : "View the company structure and team allocation."}</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
+      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>{activeView === "overview" ? "Operations overview" : activeView === "tasks" ? "Task Register" : activeView === "employees" ? "Employee Register" : activeView === "departments" ? "Departments" : activeView === "performance" ? "Performance dashboard" : "Reports & exports"}</h1><p>{activeView === "overview" ? "Welcome back, " + employee.fullName.split(" ")[0] + "." : activeView === "tasks" ? "Track responsibilities, priorities and delivery." : activeView === "employees" ? "Manage company users, roles and department access." : activeView === "departments" ? "View the company structure and team allocation." : activeView === "performance" ? "Monitor delivery, workload and completion performance." : "Filter, export and print task records."}</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
       {activeView === "overview" ? <>
       <section className="welcome-card"><div><span className="overline light">COMPANY WORKSPACE</span><h2>Your work, clearly in view.</h2><p>One place to manage responsibilities, priorities and delivery.</p></div><div className="welcome-art"><Activity size={38}/></div></section>
       <section className="metric-grid">
@@ -287,7 +317,32 @@ export default function App() {
         {tasks.length ? <div className="task-list">{tasks.slice(0,8).map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>Your company task register is connected and ready for its first task.</p></div>}
       </section>
       <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Company records are stored in the AL MAASE database.</span></div>
-      </> : activeView === "employees" ? <section className="content-card admin-page">
+      </> : activeView === "performance" ? <section className="content-card admin-page">
+         <div className="content-heading"><div><h3>Performance overview</h3><p>Metrics are calculated from task records visible to your account.</p></div><button className="secondary-action" onClick={() => void loadAnalytics()}>Refresh data</button></div>
+         {analytics ? <>
+           <div className="metric-grid analytics-metrics">
+             <article className="metric-card"><span>Total tasks</span><strong>{analytics.summary.total}</strong><small>In reporting scope</small></article>
+             <article className="metric-card"><span>Completed</span><strong>{analytics.summary.completed}</strong><small>Manager-approved tasks</small></article>
+             <article className="metric-card"><span>Overdue</span><strong>{analytics.summary.overdue}</strong><small>Open past deadline</small></article>
+             <article className="metric-card"><span>On-time rate</span><strong>{analytics.summary.onTimeRate}%</strong><small>Completed tasks with deadlines</small></article>
+             <article className="metric-card"><span>In progress</span><strong>{analytics.summary.inProgress}</strong><small>Currently active</small></article>
+             <article className="metric-card"><span>Avg. completion</span><strong>{analytics.summary.averageCompletionDays}</strong><small>Days to approval</small></article>
+           </div>
+           {analytics.departments?.length>0 && <><h3 className="report-section-title">Department performance</h3><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Department</th><th>Tasks</th><th>Completed</th><th>In progress</th><th>Overdue</th><th>On-time</th></tr></thead><tbody>{analytics.departments.map((d:any)=><tr key={d.id}><td>{d.name}</td><td>{d.total}</td><td>{d.completed}</td><td>{d.inProgress}</td><td>{d.overdue}</td><td>{d.onTimeRate}%</td></tr>)}</tbody></table></div></>}
+           {analytics.employees?.length>0 && <><h3 className="report-section-title">Employee performance</h3><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Employee</th><th>Tasks</th><th>Completed</th><th>In progress</th><th>Overdue</th><th>On-time</th></tr></thead><tbody>{analytics.employees.map((p:any)=><tr key={p.id}><td>{p.name}</td><td>{p.total}</td><td>{p.completed}</td><td>{p.inProgress}</td><td>{p.overdue}</td><td>{p.onTimeRate}%</td></tr>)}</tbody></table></div></>}
+         </> : <div className="empty-state">Loading performance data…</div>}
+       </section> : activeView === "reports" ? <section className="content-card admin-page print-report">
+         <div className="content-heading"><div><h3>Task reports</h3><p>Generate task exports for records you are authorised to access.</p></div><span className="live-pill">LIVE DATABASE</span></div>
+         <div className="form-grid report-filters">
+           <label>Created from<input type="date" value={reportFrom} onChange={e=>setReportFrom(e.target.value)}/></label>
+           <label>Created to<input type="date" value={reportTo} onChange={e=>setReportTo(e.target.value)}/></label>
+           {["OWNER","MD"].includes(employee.role) && <label>Department<select value={reportDepartment} onChange={e=>setReportDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
+           {employee.role!=="EXECUTIVE" && <label>Employee<select value={reportEmployee} onChange={e=>setReportEmployee(e.target.value)}><option value="">All employees</option>{managedEmployees.map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label>}
+           <label>Status<select value={reportStatus} onChange={e=>setReportStatus(e.target.value)}><option value="">All statuses</option>{["ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label>
+         </div>
+         <div className="report-actions"><button className="primary-action" onClick={()=>void generateReport()} disabled={reportLoading}>{reportLoading?"Generating…":"Generate report"}</button><button className="secondary-action" onClick={downloadTaskCsv} disabled={!reportRows.length}><Download size={15}/> Download CSV for Excel</button><button className="secondary-action" onClick={()=>window.print()} disabled={!reportRows.length}><FileText size={15}/> Print / Save PDF</button></div>
+         <div className="report-results"><div className="content-heading"><div><h3>Report results</h3><p>{reportRows.length} records</p></div></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Task</th><th>Department</th><th>Assignees</th><th>Status</th><th>Priority</th><th>Deadline</th><th>Completed</th></tr></thead><tbody>{reportRows.map(row=><tr key={row.id}><td>{row.title}</td><td>{row.department_name}</td><td>{row.assignees}</td><td>{row.status.replaceAll("_"," ")}</td><td>{row.priority}</td><td>{row.due_date||"—"}</td><td>{row.completed_at||"—"}</td></tr>)}{!reportRows.length&&<tr><td colSpan={7} className="table-empty">No report generated yet, or no matching records.</td></tr>}</tbody></table></div></div>
+       </section> : activeView === "employees" ? <section className="content-card admin-page">
         <div className="content-heading"><div><h3>Employee register</h3><p>Create and review company user accounts and access roles.</p></div>{employee.role === "OWNER" && <button className="primary-action" onClick={() => setEmployeeFormOpen(v => !v)}>{employeeFormOpen ? "Close form" : "＋ Add employee"}</button>}</div>
         {notice && <div className={notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("unable") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}
         {employeeFormOpen && <form className="employee-form" onSubmit={addEmployee}>
