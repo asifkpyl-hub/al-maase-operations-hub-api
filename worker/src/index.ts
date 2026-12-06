@@ -330,7 +330,7 @@ export default {
           eventType = "PROGRESS_REMARK"; newValue = reason; reason = "";
         } else if (action === "STATUS") {
           const status = String(body.status || "");
-          const managerCanUpdate = isManager && task.department_id === employee.department_id;
+          const managerCanUpdate = isManager;
           const allowedForAssignee = ["IN_PROGRESS","ON_HOLD"].includes(status) && isAssignee;
           const allowedForManager = ["ASSIGNED","IN_PROGRESS","ON_HOLD","CANCELLED"].includes(status) && managerCanUpdate;
           if (!allowedForAssignee && !allowedForManager) return withCors(json({ error: "This status update is not permitted." }, 403), env);
