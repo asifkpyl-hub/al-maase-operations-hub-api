@@ -167,8 +167,7 @@ export default function App() {
   }
 
   async function resetEmployeePassword(person: any) {
-    setAppDialog({kind:"confirm",title:"Reset employee password?",description:`Reset the password for ${person.full_name}? Their existing sessions will be signed out.`,onSubmit:async()=>{await performEmployeePasswordReset(person);}}); return;
-    await performEmployeePasswordReset(person);
+    setAppDialog({kind:"confirm",title:"Reset employee password?",description:`Reset the password for ${person.full_name}? Their existing sessions will be signed out.`,onSubmit:async()=>{await performEmployeePasswordReset(person);}});
   }
 
   async function performEmployeePasswordReset(person: any) {
