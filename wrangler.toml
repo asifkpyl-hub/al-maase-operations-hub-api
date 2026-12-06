@@ -18,3 +18,4 @@ crons = ["0 3 * * 1", "0 4 1 * *"]
 
 [vars]
 ALLOWED_ORIGIN = "http://localhost:5173"
+GOOGLE_SHEETS_SPREADSHEET_ID = "1cswdoDzKtgw4OLpN-wn00Faqs8neGwpYrqYF5CSJh-k"
