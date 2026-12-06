@@ -448,7 +448,7 @@ export default function App() {
       </section>}
     
       {appDialog && createPortal(<div role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!dialogBusy)setAppDialog(null);}} style={{position:"fixed",inset:0,zIndex:2147483000,display:"flex",alignItems:"center",justifyContent:"center",padding:18,background:"rgba(10,31,24,.62)",backdropFilter:"blur(5px)"}}>
-        <section role="dialog" aria-modal="true" aria-labelledby="app-dialog-title" style={{width:"min(760px,100%)",maxHeight:"min(84vh,780px)",overflow:"auto",background:"#fff",border:"1px solid #dce9e0",borderRadius:18,boxShadow:"0 24px 70px rgba(8,35,24,.3)",padding:24,color:"#183f31"}}>
+        <section role="dialog" aria-modal="true" aria-labelledby="app-dialog-title" className="app-dialog-portal-panel" style={{width:"80vw",maxWidth:1200,maxHeight:"min(84vh,780px)",overflow:"auto",background:"#fff",border:"1px solid #dce9e0",borderRadius:18,boxShadow:"0 24px 70px rgba(8,35,24,.3)",padding:24,color:"#183f31"}}>
           <header style={{display:"flex",justifyContent:"space-between",gap:18,alignItems:"flex-start",marginBottom:20}}>
             <div><span style={{fontSize:10,letterSpacing:2,fontWeight:800,color:"#7b9988"}}>AL MAASE / OPERATIONS HUB</span><h2 id="app-dialog-title" style={{fontSize:22,margin:"7px 0 5px",color:"#173f31"}}>{appDialog.title}</h2><p style={{fontSize:13,lineHeight:1.6,color:"#6b8175",margin:0}}>{appDialog.description}</p></div>
             <button onClick={()=>setAppDialog(null)} aria-label="Close dialog" style={{border:0,background:"#f0f6f1",color:"#315d47",borderRadius:10,width:36,height:36,fontSize:23,cursor:"pointer",flexShrink:0}}>×</button>
