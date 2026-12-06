@@ -482,6 +482,18 @@ export default {
         statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,old_value,new_value,reason) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),taskId,actor.id,eventType,oldValue || null,newValue || null,reason || null));
         
         await env.DB.batch(statements);
+        if(eventType==="SUBMITTED_FOR_REVIEW"){
+          const reviewers=await env.DB.prepare("SELECT id FROM employees WHERE is_active=1 AND (role IN ('OWNER','MD') OR (role='MANAGER' AND department_id=?))").bind(task.department_id).all<any>();
+          const activityKey=now.replace(/[^0-9]/g,"");
+          for(const reviewer of reviewers.results||[]){
+            await env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'REVIEW_REQUIRED',?,?,?)").bind(crypto.randomUUID(),reviewer.id,taskId,"Task awaiting review: "+task.title,"An employee submitted this task for manager approval.","REVIEW:"+taskId+":"+reviewer.id+":"+activityKey).run();
+          }
+        } else if(eventType==="REWORK_REQUESTED" || eventType==="TASK_APPROVED"){
+          const assignees=await env.DB.prepare("SELECT employee_id FROM task_assignees WHERE task_id=?").bind(taskId).all<any>();
+          for(const assignee of assignees.results||[]){
+            await env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'TASK_UPDATE',?,?,?)").bind(crypto.randomUUID(),assignee.employee_id,taskId,eventType==="TASK_APPROVED"?"Task approved: "+task.title:"Rework requested: "+task.title,eventType==="TASK_APPROVED"?"Your task was approved and marked completed.":"Your manager returned this task for rework. Please review the activity history.",eventType+":"+taskId+":"+assignee.employee_id+":"+now.replace(/[^0-9]/g,"")).run();
+          }
+        }
         return withCors(json({ ok:true }), env);
       }
 
