@@ -85,6 +85,60 @@ export default {
         return withCors(json({ data: result.results }), env);
       }
 
+      if (url.pathname === "/api/analytics" && request.method === "GET") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        const scope = actor.role === "MANAGER" ? "department" : actor.role === "EXECUTIVE" ? "employee" : "company";
+        const scopeClause = actor.role === "MANAGER" ? "t.department_id=?" : actor.role === "EXECUTIVE" ? "(EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?)" : "1=1";
+        const scopeValues = actor.role === "MANAGER" ? [actor.department_id] : actor.role === "EXECUTIVE" ? [actor.id,actor.id] : [];
+        const taskRows = await env.DB.prepare(`SELECT t.id,t.title,t.status,t.priority,t.due_date,t.created_at,t.completed_at,t.original_due_date,t.department_id,d.name AS department_name,t.assignee_id,
+          (SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id) AS assignee_names
+          FROM tasks t JOIN departments d ON d.id=t.department_id WHERE ${scopeClause} ORDER BY t.created_at DESC LIMIT 2000`).bind(...scopeValues).all<any>();
+        const rows = taskRows.results || [];
+        const today = new Date().toISOString().slice(0,10);
+        const completedRows = rows.filter((t:any)=>t.status==="COMPLETED");
+        const overdueRows = rows.filter((t:any)=>!["COMPLETED","CANCELLED"].includes(t.status) && t.due_date && t.due_date < today);
+        const onTimeRows = completedRows.filter((t:any)=>t.due_date && t.completed_at && t.completed_at.slice(0,10)<=t.due_date);
+        const durations = completedRows.filter((t:any)=>t.created_at && t.completed_at).map((t:any)=>(new Date(t.completed_at).getTime()-new Date(t.created_at).getTime())/86400000).filter((n:number)=>Number.isFinite(n)&&n>=0);
+        const summary = { total:rows.length, open:rows.filter((t:any)=>!["COMPLETED","CANCELLED"].includes(t.status)).length, completed:completedRows.length, inProgress:rows.filter((t:any)=>t.status==="IN_PROGRESS").length, overdue:overdueRows.length, onTimeRate:completedRows.length ? Math.round(onTimeRows.length/completedRows.length*100) : 0, averageCompletionDays:durations.length ? Math.round(durations.reduce((a:number,b:number)=>a+b,0)/durations.length*10)/10 : 0 };
+        const group = (key:string) => {
+          const map = new Map<string,any>();
+          for (const t of rows) {
+            const id = t[key] || "unassigned";
+            const item = map.get(id) || { id, name: key==="department_id" ? t.department_name : (t.assignee_names || "Unassigned"), total:0, completed:0, inProgress:0, overdue:0, onTime:0 };
+            item.total++;
+            if(t.status==="COMPLETED"){item.completed++;if(t.due_date&&t.completed_at&&t.completed_at.slice(0,10)<=t.due_date)item.onTime++;}
+            if(t.status==="IN_PROGRESS")item.inProgress++;
+            if(!["COMPLETED","CANCELLED"].includes(t.status)&&t.due_date&&t.due_date<today)item.overdue++;
+            map.set(id,item);
+          }
+          return Array.from(map.values()).map(v=>({...v,onTimeRate:v.completed?Math.round(v.onTime/v.completed*100):0})).sort((a,b)=>b.total-a.total);
+        };
+        return withCors(json({ summary, departments:group("department_id"), employees:actor.role==="EXECUTIVE"?[]:group("assignee_id"), recentTasks:rows.slice(0,12) }),env);
+      }
+
+      if (url.pathname === "/api/reports/tasks" && request.method === "GET") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        const params = url.searchParams;
+        const clauses:string[] = [];
+        const values:any[] = [];
+        if(actor.role==="MANAGER"){clauses.push("t.department_id=?");values.push(actor.department_id);}
+        else if(actor.role==="EXECUTIVE"){clauses.push("(EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?)");values.push(actor.id,actor.id);}
+        if(params.get("departmentId") && ["OWNER","MD"].includes(actor.role)){clauses.push("t.department_id=?");values.push(params.get("departmentId"));}
+        if(params.get("employeeId") && actor.role!=="EXECUTIVE"){clauses.push("(EXISTS (SELECT 1 FROM task_assignees tx WHERE tx.task_id=t.id AND tx.employee_id=?) OR t.assignee_id=?)");values.push(params.get("employeeId"),params.get("employeeId"));}
+        if(params.get("from")){clauses.push("date(t.created_at)>=date(?)");values.push(params.get("from"));}
+        if(params.get("to")){clauses.push("date(t.created_at)<=date(?)");values.push(params.get("to"));}
+        if(params.get("status")){clauses.push("t.status=?");values.push(params.get("status"));}
+        const where=clauses.length?" WHERE "+clauses.join(" AND "):"";
+        const result=await env.DB.prepare(`SELECT t.id,t.title,t.description,t.category,t.status,t.priority,t.due_date,t.original_due_date,t.created_at,t.completed_at,t.approved_at,d.name AS department_name,
+          COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),assignee.full_name,'') AS assignees,
+          creator.full_name AS created_by_name,approver.full_name AS approved_by_name
+          FROM tasks t JOIN departments d ON d.id=t.department_id LEFT JOIN employees assignee ON assignee.id=t.assignee_id
+          LEFT JOIN employees creator ON creator.id=t.created_by LEFT JOIN employees approver ON approver.id=t.approved_by ${where} ORDER BY t.created_at DESC LIMIT 5000`).bind(...values).all<any>();
+        return withCors(json({data:result.results||[]}),env);
+      }
+
       if (url.pathname === "/api/employees" && request.method === "GET") {
         const employee = await authenticatedEmployee(request, env);
         if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
