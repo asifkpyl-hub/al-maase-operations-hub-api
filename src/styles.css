@@ -35,3 +35,31 @@
 .temporary-password-value button,.dismiss-password{border:1px solid #cbdccf;border-radius:7px;background:#fff;color:#285a43;padding:8px 11px;font-size:11px;font-weight:700}
 .temporary-password-card>small{display:block;margin-top:10px;color:#697c70;font-size:10px}
 .dismiss-password{margin-top:10px}
+
+
+/* Compact desktop workspace layout */
+@media (min-width: 761px) {
+  .app-shell { grid-template-columns: 198px minmax(0, 1fr); }
+  .app-sidebar { padding: 23px 13px 18px; }
+  .app-brand { padding-left: 2px; padding-right: 2px; padding-bottom: 29px; }
+  .sidebar-logo-panel { max-width: 170px; }
+  .app-brand-caption { font-size: 12px; letter-spacing: 1.35px; }
+  .nav-caption { margin-left: 9px; margin-right: 9px; font-size: 9px; letter-spacing: 1.6px; }
+  .nav-section { margin-top: 23px; }
+  .nav-item { gap: 10px; min-height: 43px; padding-left: 10px; padding-right: 9px; font-size: 12px; }
+  .nav-dot { margin-left: 3px; margin-right: 3px; }
+  .sidebar-bottom { gap: 8px; padding-top: 16px; }
+  .profile-text strong { font-size: 11px; }
+  .app-main { padding-top: 28px; }
+  .main-header { margin-bottom: 20px; }
+  .main-header h1 { font-size: clamp(24px, 2vw, 28px); letter-spacing: -0.6px; }
+  .welcome-card { min-height: 148px; padding: 20px 25px; gap: 16px; margin-bottom: 18px; }
+  .welcome-card h2 { font-size: 20px; margin: 6px 0 5px; }
+  .welcome-card p { font-size: 12px; }
+  .welcome-art { width: 58px; height: 58px; }
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  .app-shell { grid-template-columns: 198px minmax(0, 1fr); }
+  .sidebar-logo-panel { max-width: 165px; }
+  .app-main { padding-left: 20px; padding-right: 20px; }
+}
