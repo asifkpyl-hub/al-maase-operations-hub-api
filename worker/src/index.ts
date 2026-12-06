@@ -377,6 +377,78 @@ export default {
   }
 };
 
+
+function base64Url(value:string):string {
+  return btoa(value).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+}
+function bytesBase64Url(value:ArrayBuffer):string {
+  let binary="";new Uint8Array(value).forEach(b=>binary+=String.fromCharCode(b));return btoa(binary).replace(/=/g,"").replace(/\\+/g,"-").replace(/\\//g,"_");
+}
+async function googleAccessToken(serviceJson:string):Promise<string>{
+  const account=JSON.parse(serviceJson);
+  if(!account.client_email||!account.private_key)throw new Error("Google service account JSON is missing client_email or private_key.");
+  const now=Math.floor(Date.now()/1000);
+  const header=base64Url(JSON.stringify({alg:"RS256",typ:"JWT"}));
+  const claims=base64Url(JSON.stringify({iss:account.client_email,scope:"https://www.googleapis.com/auth/spreadsheets",aud:account.token_uri||"https://oauth2.googleapis.com/token",iat:now,exp:now+3600}));
+  const unsigned=header+"."+claims;
+  const pem=String(account.private_key).replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\\s/g,"");
+  const binary=atob(pem);const keyBytes=Uint8Array.from(binary,ch=>ch.charCodeAt(0));
+  const key=await crypto.subtle.importKey("pkcs8",keyBytes,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["sign"]);
+  const signature=await crypto.subtle.sign("RSASSA-PKCS1-v1_5",key,new TextEncoder().encode(unsigned));
+  const assertion=unsigned+"."+bytesBase64Url(signature);
+  const tokenResponse=await fetch(account.token_uri||"https://oauth2.googleapis.com/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"urn:ietf:params:oauth:grant-type:jwt-bearer",assertion})});
+  const tokenData=await tokenResponse.json() as any;
+  if(!tokenResponse.ok||!tokenData.access_token)throw new Error("Google OAuth failed: "+(tokenData.error_description||tokenData.error||tokenResponse.status));
+  return tokenData.access_token;
+}
+async function appendUniqueSheetRows(token:string,spreadsheetId:string,tab:string,rows:any[][]):Promise<number>{
+  if(!rows.length)return 0;
+  const base="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(spreadsheetId)+"/values/";
+  const range=encodeURIComponent(tab+"!A:A");
+  const existingResponse=await fetch(base+range,{headers:{authorization:"Bearer "+token}});
+  const existingData=await existingResponse.json() as any;
+  if(!existingResponse.ok)throw new Error("Google Sheets read failed for "+tab+": "+(existingData.error?.message||existingResponse.status));
+  const existing=new Set<string>((existingData.values||[]).slice(1).map((row:any[])=>String(row[0]||"")));
+  const fresh=rows.filter(row=>row[0]&&!existing.has(String(row[0])));
+  if(!fresh.length)return 0;
+  const appendUrl=base+encodeURIComponent(tab+"!A1")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS";
+  const appendResponse=await fetch(appendUrl,{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({majorDimension:"ROWS",values:fresh})});
+  const appendData=await appendResponse.json() as any;
+  if(!appendResponse.ok)throw new Error("Google Sheets append failed for "+tab+": "+(appendData.error?.message||appendResponse.status));
+  return fresh.length;
+}
+async function runGoogleSheetsBackup(env:Env,periodType:"WEEKLY"|"MONTHLY",force:boolean):Promise<any>{
+  if(!env.GOOGLE_SERVICE_ACCOUNT_JSON||!env.GOOGLE_SHEETS_SPREADSHEET_ID)return {ok:false,error:"Google Sheets integration is not configured. Add GOOGLE_SERVICE_ACCOUNT_JSON and GOOGLE_SHEETS_SPREADSHEET_ID as Worker secrets/variables."};
+  const now=new Date();
+  let start:Date,end:Date,key:string;
+  if(periodType==="MONTHLY"){
+    start=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()-1,1));end=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),1));key=start.toISOString().slice(0,7);
+  }else{
+    end=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth(),now.getUTCDate()));start=new Date(end.getTime()-7*86400000);key=start.toISOString().slice(0,10)+"_"+new Date(end.getTime()-86400000).toISOString().slice(0,10);
+  }
+  const startIso=start.toISOString(),endIso=end.toISOString();
+  const prior=await env.DB.prepare("SELECT id,status FROM backup_runs WHERE period_type=? AND period_key=?").bind(periodType,key).first<any>();
+  if(prior?.status==="SUCCESS"&&!force)return {ok:true,skipped:true,periodType,periodKey:key,message:"This period has already been backed up."};
+  const runId=prior?.id||crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO backup_runs (id,period_type,period_key,status,started_at,error_message) VALUES (?,?,?,'RUNNING',?,NULL) ON CONFLICT(period_type,period_key) DO UPDATE SET status='RUNNING',started_at=excluded.started_at,error_message=NULL").bind(runId,periodType,key,new Date().toISOString()).run();
+  try{
+    const tasks=await env.DB.prepare("SELECT t.id,t.title,d.name AS department_name,COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),assignee.full_name,'') AS assignees,t.category,t.status,t.priority,t.created_at,t.original_due_date,t.due_date,t.completed_at FROM tasks t JOIN departments d ON d.id=t.department_id LEFT JOIN employees assignee ON assignee.id=t.assignee_id WHERE t.created_at>=? AND t.created_at<? ORDER BY t.created_at").bind(startIso,endIso).all<any>();
+    const activities=await env.DB.prepare("SELECT a.id,a.task_id,e.full_name AS actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at FROM task_activity a LEFT JOIN employees e ON e.id=a.actor_id WHERE a.created_at>=? AND a.created_at<? ORDER BY a.created_at").bind(startIso,endIso).all<any>();
+    const taskRows=(tasks.results||[]).map((t:any)=>[t.id,t.title,t.department_name,t.assignees,t.category,t.status,t.priority,t.created_at,t.original_due_date,t.due_date,t.completed_at]);
+    const activityRows=(activities.results||[]).map((a:any)=>[a.id,a.task_id,a.actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at]);
+    const token=await googleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON);
+    const prefix=periodType==="WEEKLY"?"AlMaase_Weekly_":"AlMaase_Monthly_";
+    const taskCount=await appendUniqueSheetRows(token,env.GOOGLE_SHEETS_SPREADSHEET_ID,prefix+"Tasks",taskRows);
+    const activityCount=await appendUniqueSheetRows(token,env.GOOGLE_SHEETS_SPREADSHEET_ID,prefix+"Activity",activityRows);
+    await env.DB.prepare("UPDATE backup_runs SET status='SUCCESS',task_count=?,activity_count=?,completed_at=?,error_message=NULL WHERE id=?").bind(taskCount,activityCount,new Date().toISOString(),runId).run();
+    return {ok:true,periodType,periodKey:key,taskCount,activityCount};
+  }catch(error){
+    const message=error instanceof Error?error.message:String(error);
+    await env.DB.prepare("UPDATE backup_runs SET status='FAILED',error_message=?,completed_at=? WHERE id=?").bind(message.slice(0,1000),new Date().toISOString(),runId).run();
+    return {ok:false,periodType,periodKey:key,error:message};
+  }
+}
+
 async function authenticatedEmployee(request: Request, env: Env): Promise<any | null> {
   const token = readCookie(request, COOKIE_NAME);
   if (!token) return null;
