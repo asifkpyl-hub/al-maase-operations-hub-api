@@ -133,6 +133,7 @@ export default {
         if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
         if (actor.role !== "OWNER") return withCors(json({ error: "Only the Owner can reset employee passwords." }, 403), env);
         const employeeId = resetPasswordMatch[1];
+        if (employeeId === actor.id) return withCors(json({ error: "You cannot reset your own password from this screen. Use the account recovery process instead." }, 400), env);
         const target = await env.DB.prepare("SELECT id,full_name,email,is_active FROM employees WHERE id=?").bind(employeeId).first<any>();
         if (!target) return withCors(json({ error: "Employee account was not found." }, 404), env);
         if (!target.is_active) return withCors(json({ error: "This employee account is inactive. Activate it before resetting the password." }, 409), env);
