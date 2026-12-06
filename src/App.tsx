@@ -353,7 +353,7 @@ export default function App() {
          <h3 className="report-section-title"><Database size={17}/> Recent backup history</h3>
          <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Type</th><th>Period</th><th>Status</th><th>Tasks added</th><th>Activity added</th><th>Started</th><th>Details</th></tr></thead><tbody>{backupRuns.map(run=><tr key={run.id}><td>{run.period_type}</td><td>{run.period_key}</td><td><span className={run.status==="SUCCESS"?"employee-active":run.status==="FAILED"?"employee-inactive":"status-pill"}>{run.status}</span></td><td>{run.task_count}</td><td>{run.activity_count}</td><td>{run.started_at}</td><td>{run.error_message||"—"}</td></tr>)}{!backupRuns.length&&<tr><td colSpan={7} className="table-empty">No backup runs recorded yet.</td></tr>}</tbody></table></div>
        </section> : activeView === "performance" ? <section className="content-card admin-page print-report">
-         <div className="print-brand"><img src={BRAND_LOGO} alt="Al Maase logo"/><span>AL MAASE</span></div>
+         <div className="print-brand"><img src={BRAND_LOGO} alt="Al Maase logo"/></div>
          <div className="content-heading"><div><h3>Performance overview</h3><p>Metrics are calculated from task records visible to your account.</p></div>
          {notice && <div className={notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("unable") || notice.toLowerCase().includes("error") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}<div className="report-actions"><button className="secondary-action" onClick={() => void loadAnalytics()}>Refresh data</button><button className="secondary-action" onClick={() => window.print()}><FileText size={15}/> Print / Save PDF</button></div></div>
          {analytics ? <>
@@ -369,7 +369,7 @@ export default function App() {
            {analytics.employees?.length>0 && <><h3 className="report-section-title">Employee performance</h3><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Employee</th><th>Tasks</th><th>Completed</th><th>In progress</th><th>Overdue</th><th>On-time</th></tr></thead><tbody>{analytics.employees.map((p:any)=><tr key={p.id}><td>{p.name}</td><td>{p.total}</td><td>{p.completed}</td><td>{p.inProgress}</td><td>{p.overdue}</td><td>{p.onTimeRate}%</td></tr>)}</tbody></table></div></>}
          </> : <div className="empty-state">Loading performance data…</div>}
        </section> : activeView === "reports" ? <section className="content-card admin-page print-report">
-         <div className="print-brand"><img src={BRAND_LOGO} alt="Al Maase logo"/><span>AL MAASE</span></div>
+         <div className="print-brand"><img src={BRAND_LOGO} alt="Al Maase logo"/></div>
          <div className="content-heading"><div><h3>Task reports</h3><p>Generate task exports for records you are authorised to access.</p></div>
          {notice && <div className={notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("unable") || notice.toLowerCase().includes("error") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}<span className="live-pill">LIVE DATABASE</span></div>
          <div className="form-grid report-filters">
