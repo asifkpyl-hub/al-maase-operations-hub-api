@@ -309,13 +309,13 @@ export default function App() {
           <p className="task-assignees">Assigned: {task.assignee_names || task.assignee_id}</p>
           <div className="task-actions">
             {["ASSIGNED","IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && <button onClick={() => updateTask(task.id,"STATUS",{status:"IN_PROGRESS"})}>Start / Resume</button>}
-            {["ASSIGNED","IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && {["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && <button onClick={() => updateTask(task.id,"SUBMIT_REVIEW")}>Submit for review</button>}}
+            {["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && <button onClick={() => updateTask(task.id,"SUBMIT_REVIEW")}>Submit for review</button>}
             {task.status === "UNDER_REVIEW" && ["OWNER","MD","MANAGER"].includes(employee.role) && <><button onClick={() => updateTask(task.id,"APPROVE")}>Approve</button><button onClick={() => {const reason=window.prompt("Reason for rework:");if(reason?.trim())void updateTask(task.id,"REWORK",{reason:reason.trim()});}}>Request rework</button></>}
             {task.status !== "COMPLETED" && task.status !== "CANCELLED" && <button onClick={() => addTaskRemark(task.id)}>Add progress remark</button>}
             <button onClick={async () => {const response=await fetch("/api/tasks/"+task.id+"/activity",{credentials:"same-origin"});const data=await response.json();window.alert((data.data || []).map((a:any)=>a.event_type+" — "+a.actor_name+" — "+(a.new_value || a.reason || "")).join("\n") || "No activity yet.");}}>View activity</button>
           </div>
         </article>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks found</strong><p>Create a task or change the status filter.</p></div>}
-      </section>      </section>}
+      </section>}
     </main>
   </div>;
 }
