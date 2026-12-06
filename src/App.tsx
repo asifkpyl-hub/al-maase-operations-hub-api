@@ -24,7 +24,7 @@ export default function App() {
   const [setupRequired, setSetupRequired] = useState(false);
   const [ownerName, setOwnerName] = useState("");
   const [bootstrapSecret, setBootstrapSecret] = useState("");
-  const [activeView, setActiveView] = useState<"overview" | "tasks" | "employees" | "departments" | "performance" | "reports">("overview");
+  const [activeView, setActiveView] = useState<"overview" | "tasks" | "employees" | "departments" | "performance" | "reports" | "backups">("overview");
   const [managedEmployees, setManagedEmployees] = useState<any[]>([]);
   const [departments, setDepartments] = useState<any[]>([]);
   const [employeeFormOpen, setEmployeeFormOpen] = useState(false);
@@ -54,6 +54,9 @@ export default function App() {
   const [reportEmployee, setReportEmployee] = useState("");
   const [reportStatus, setReportStatus] = useState("");
   const [reportLoading, setReportLoading] = useState(false);
+  const [backupRuns, setBackupRuns] = useState<any[]>([]);
+  const [backupConfigured, setBackupConfigured] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
 
   async function loadSession() {
     try {
@@ -176,6 +179,18 @@ export default function App() {
   }
 
 
+
+  async function loadBackups() {
+    try {const response=await fetch("/api/backups/logs",{credentials:"same-origin"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Backup history could not be loaded.");setBackupRuns(data.data||[]);setBackupConfigured(Boolean(data.configured));}
+    catch(e){setNotice(e instanceof Error?e.message:"Backup history could not be loaded.");}
+  }
+  async function runBackup(periodType:"WEEKLY"|"MONTHLY") {
+    setBackupBusy(true);setNotice("");
+    try {const response=await fetch("/api/backups/run",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({periodType})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Backup could not be completed.");setNotice("Backup completed. "+data.taskCount+" task rows and "+data.activityCount+" activity rows appended.");await loadBackups();}
+    catch(e){setNotice(e instanceof Error?e.message:"Backup could not be completed.");await loadBackups();}
+    finally{setBackupBusy(false);}
+  }
+
   async function loadAnalytics() {
     try { const response=await fetch("/api/analytics",{credentials:"same-origin"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Performance data could not be loaded.");setAnalytics(data); }
     catch(e){setNotice(e instanceof Error?e.message:"Performance data could not be loaded.");}
@@ -196,6 +211,7 @@ export default function App() {
   }
   useEffect(() => { if (employee) { void loadTasks(); if (["OWNER","MD","MANAGER"].includes(employee.role)) void loadAdministration(); } }, [employee]);
   useEffect(() => { if(employee && activeView === "performance") void loadAnalytics(); }, [employee,activeView]);
+  useEffect(() => { if(employee && activeView === "backups" && employee.role === "OWNER") void loadBackups(); }, [employee,activeView]);
 
   async function login(e: FormEvent) {
     e.preventDefault();
@@ -295,6 +311,7 @@ export default function App() {
       <button className={"nav-item " + (activeView === "tasks" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("tasks"); }}><ClipboardList size={17}/> Task Register</button>
       <button className={"nav-item " + (activeView === "performance" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("performance"); }}><BarChart3 size={17}/> Performance</button>
       <button className={"nav-item " + (activeView === "reports" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("reports"); }}><FileSpreadsheet size={17}/> Reports</button>
+      {employee.role === "OWNER" && <button className={"nav-item " + (activeView === "backups" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("backups"); }}><Activity size={17}/> Data backups</button>}
       {(employee.role === "OWNER" || employee.role === "MD") && <>
         <div className="nav-section"><div className="nav-caption">ADMINISTRATION</div></div>
         <button className={"nav-item " + (activeView === "employees" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("employees"); }}><span className="nav-dot"/> Employees</button>
@@ -303,7 +320,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="avatar">{employee.fullName.slice(0,1).toUpperCase()}</div><div className="profile-text"><strong>{employee.fullName}</strong><span>{employee.role}</span></div><button className="icon-button" title="Sign out" onClick={logout}><LogOut size={16}/></button></div>
     </aside>
     <main className="app-main">
-      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>{activeView === "overview" ? "Operations overview" : activeView === "tasks" ? "Task Register" : activeView === "employees" ? "Employee Register" : activeView === "departments" ? "Departments" : activeView === "performance" ? "Performance dashboard" : "Reports & exports"}</h1><p>{activeView === "overview" ? "Welcome back, " + employee.fullName.split(" ")[0] + "." : activeView === "tasks" ? "Track responsibilities, priorities and delivery." : activeView === "employees" ? "Manage company users, roles and department access." : activeView === "departments" ? "View the company structure and team allocation." : activeView === "performance" ? "Monitor delivery, workload and completion performance." : "Filter, export and print task records."}</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
+      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>{activeView === "overview" ? "Operations overview" : activeView === "tasks" ? "Task Register" : activeView === "employees" ? "Employee Register" : activeView === "departments" ? "Departments" : activeView === "performance" ? "Performance dashboard" : activeView === "backups" ? "Data backups" : "Reports & exports"}</h1><p>{activeView === "overview" ? "Welcome back, " + employee.fullName.split(" ")[0] + "." : activeView === "tasks" ? "Track responsibilities, priorities and delivery." : activeView === "employees" ? "Manage company users, roles and department access." : activeView === "departments" ? "View the company structure and team allocation." : activeView === "performance" ? "Monitor delivery, workload and completion performance." : activeView === "backups" ? "Monitor scheduled Google Sheets backups and retry failed periods." : "Filter, export and print task records."}</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
       {activeView === "overview" ? <>
       <section className="welcome-card"><div><span className="overline light">COMPANY WORKSPACE</span><h2>Your work, clearly in view.</h2><p>One place to manage responsibilities, priorities and delivery.</p></div><div className="welcome-art"><Activity size={38}/></div></section>
       <section className="metric-grid">
@@ -317,7 +334,14 @@ export default function App() {
         {tasks.length ? <div className="task-list">{tasks.slice(0,8).map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>Your company task register is connected and ready for its first task.</p></div>}
       </section>
       <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Company records are stored in the AL MAASE database.</span></div>
-      </> : activeView === "performance" ? <section className="content-card admin-page">
+      </> : activeView === "backups" ? <section className="content-card admin-page">
+         <div className="content-heading"><div><h3>Google Sheets backup</h3><p>Weekly and monthly append-only copies of task and activity records.</p></div><button className="secondary-action" onClick={()=>void loadBackups()}>Refresh status</button></div>
+         <div className={backupConfigured?"backup-configured":"backup-unconfigured"}>{backupConfigured?"Google Sheets credentials are configured.":"Google Sheets integration is not configured yet. Add the service-account credentials and spreadsheet ID in Cloudflare before running backups."}</div>
+         {!backupConfigured && <p className="form-hint">Setup instructions are in docs/google-sheets-backup-setup.md in the GitHub repository. Create the four required tabs and share the spreadsheet with the service-account email.</p>}
+         <div className="report-actions"><button className="primary-action" disabled={backupBusy||!backupConfigured} onClick={()=>void runBackup("WEEKLY")}>{backupBusy?"Running…":"Run / retry weekly backup"}</button><button className="secondary-action" disabled={backupBusy||!backupConfigured} onClick={()=>void runBackup("MONTHLY")}>Run / retry monthly backup</button></div>
+         <h3 className="report-section-title">Recent backup history</h3>
+         <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Type</th><th>Period</th><th>Status</th><th>Tasks added</th><th>Activity added</th><th>Started</th><th>Details</th></tr></thead><tbody>{backupRuns.map(run=><tr key={run.id}><td>{run.period_type}</td><td>{run.period_key}</td><td><span className={run.status==="SUCCESS"?"employee-active":run.status==="FAILED"?"employee-inactive":"status-pill"}>{run.status}</span></td><td>{run.task_count}</td><td>{run.activity_count}</td><td>{run.started_at}</td><td>{run.error_message||"—"}</td></tr>)}{!backupRuns.length&&<tr><td colSpan={7} className="table-empty">No backup runs recorded yet.</td></tr>}</tbody></table></div>
+       </section> : activeView === "performance" ? <section className="content-card admin-page">
          <div className="content-heading"><div><h3>Performance overview</h3><p>Metrics are calculated from task records visible to your account.</p></div><button className="secondary-action" onClick={() => void loadAnalytics()}>Refresh data</button></div>
          {analytics ? <>
            <div className="metric-grid analytics-metrics">
