@@ -17,6 +17,7 @@ function BrandLogo({ compact = false }: { compact?: boolean }) {
 export default function App() {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(true);
@@ -233,6 +234,21 @@ export default function App() {
     const blob=new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Task_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
   }
   useEffect(() => { if (employee) { void loadTasks(); if (["OWNER","MD","MANAGER"].includes(employee.role)) void loadAdministration(); } }, [employee]);
+  useEffect(() => {
+    if (!employee) { setUnreadNotificationCount(0); return; }
+    let active = true;
+    const refreshUnreadCount = async () => {
+      try {
+        const response = await fetch("/api/extensions/notifications/count", { credentials: "same-origin" });
+        if (!response.ok) return;
+        const result = await response.json();
+        if (active) setUnreadNotificationCount(Math.max(0, Number(result.unreadCount) || 0));
+      } catch { /* Keep the last known count if the network is temporarily unavailable. */ }
+    };
+    void refreshUnreadCount();
+    const timer = window.setInterval(() => void refreshUnreadCount(), 30000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [employee]);
   useEffect(() => { if(employee && activeView === "performance") void loadAnalytics(); }, [employee,activeView]);
   useEffect(() => { if(employee && activeView === "backups" && employee.role === "OWNER") void loadBackups(); }, [employee,activeView]);
 
@@ -334,7 +350,7 @@ export default function App() {
       <button className={"nav-item " + (activeView === "tasks" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("tasks"); }}><ClipboardList size={17}/> Task Register</button>
       <button className={"nav-item " + (activeView === "performance" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("performance"); }}><BarChart3 size={17}/> Performance</button>
       <button className={"nav-item " + (activeView === "reports" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("reports"); }}><FileSpreadsheet size={17}/> Reports</button>
-      <button className={"nav-item " + (activeView === "extensions" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("extensions"); }}><CalendarCheck size={17}/> Notifications & Calendar</button>
+      <button className={"nav-item " + (activeView === "extensions" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("extensions"); }}><CalendarCheck size={17}/> Notifications & Calendar{unreadNotificationCount > 0 && <span className="nav-notification-count" aria-label={`${unreadNotificationCount} unread notifications`}>{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}</button>
       {employee.role === "OWNER" && <button className={"nav-item " + (activeView === "backups" ? "selected" : "")} onClick={() => { setNotice(""); setActiveView("backups"); }}><Activity size={17}/> Data backups</button>}
       {(employee.role === "OWNER" || employee.role === "MD") && <>
         <div className="nav-section"><div className="nav-caption">ADMINISTRATION</div></div>
@@ -358,7 +374,7 @@ export default function App() {
         {tasks.length ? <div className="task-list">{tasks.slice(0,8).map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>Your company task register is connected and ready for its first task.</p></div>}
       </section>
       <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Company records are stored in the AL MAASE database.</span></div>
-      </> : activeView === "extensions" ? <OperationsExtensions employee={employee}/> : activeView === "backups" ? <section className="content-card admin-page">
+      </> : activeView === "extensions" ? <OperationsExtensions employee={employee} onUnreadCountChange={setUnreadNotificationCount}/> : activeView === "backups" ? <section className="content-card admin-page">
          <div className="content-heading"><div><h3>Google Sheets backup</h3><p>Weekly and monthly catch-up backups. Each run appends any records not already present in Google Sheets.</p></div>
          {notice && <div className={notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("unable") || notice.toLowerCase().includes("error") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}<button className="secondary-action" onClick={()=>void loadBackups()}>Refresh status</button></div>
          <div className={backupConfigured?"backup-configured":"backup-unconfigured"}>{backupConfigured?"Google Sheets credentials are configured.":"Google Sheets integration is not configured yet. Add the service-account credentials and spreadsheet ID in Cloudflare before running backups."}</div>
