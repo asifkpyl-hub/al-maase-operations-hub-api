@@ -76,3 +76,43 @@
   .app-main > .welcome-card .welcome-art { width: 48px !important; height: 48px !important; }
   .app-main > .welcome-card .welcome-art svg { width: 27px !important; height: 27px !important; }
 }
+
+
+/* Mobile sidebar: size to its content while staying within the viewport */
+@media (max-width: 760px) {
+  .app-sidebar {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: 100svh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-top: max(10px, env(safe-area-inset-top));
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .app-brand {
+    min-height: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    padding-bottom: 10px;
+  }
+  .app-sidebar > .nav-item {
+    vertical-align: middle;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+  .sidebar-bottom {
+    top: max(10px, env(safe-area-inset-top));
+  }
+}
+@media (max-width: 380px) {
+  .app-sidebar > .nav-item {
+    min-height: 36px;
+    margin: 2px 1px;
+    padding-left: 7px;
+    padding-right: 7px;
+    font-size: 9px;
+  }
+  .app-brand-caption {
+    font-size: 10px;
+  }
+}
