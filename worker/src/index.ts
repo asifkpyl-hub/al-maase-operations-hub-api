@@ -343,11 +343,14 @@ export default {
           update = env.DB.prepare("UPDATE tasks SET status=?,updated_at=? WHERE id=?").bind(status,now,taskId);
         } else if (action === "SUBMIT_REVIEW") {
           if (!isAssignee || !["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status)) return withCors(json({ error: "Only an assigned employee can submit active work for review." }, 403), env);
-          oldValue = task.status; newValue = "UNDER_REVIEW"; eventType = "SUBMITTED_FOR_REVIEW";
+          const reviewRemark=String(body.comment||"").trim(); if(!reviewRemark||reviewRemark.length>2000)return withCors(json({error:"Add a progress remark before submitting for review."},400),env);
+          oldValue = task.status; newValue = "UNDER_REVIEW"; reason=reviewRemark; eventType = "SUBMITTED_FOR_REVIEW";
           update = env.DB.prepare("UPDATE tasks SET status='UNDER_REVIEW',updated_at=? WHERE id=?").bind(now,taskId);
         } else if (action === "APPROVE" || action === "REWORK") {
           if (!isManager || task.status !== "UNDER_REVIEW") return withCors(json({ error: "Only the relevant manager can approve or return a task under review." }, 403), env);
           if (action === "REWORK" && !reason) return withCors(json({ error: "Provide a reason for rework." }, 400), env);
+          const approvalRemark=String(body.comment||body.reason||"").trim(); if(!approvalRemark||approvalRemark.length>2000)return withCors(json({error:"Add a progress remark before changing the review status."},400),env);
+          reason=approvalRemark;
           oldValue = task.status; newValue = action === "APPROVE" ? "COMPLETED" : "REWORK_REQUIRED";
           eventType = action === "APPROVE" ? "TASK_APPROVED" : "REWORK_REQUESTED";
           update = action === "APPROVE"
@@ -367,7 +370,7 @@ export default {
         const statements = [];
         if (update) statements.push(update);
         statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,old_value,new_value,reason) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),taskId,actor.id,eventType,oldValue || null,newValue || null,reason || null));
-        if(action==="STATUS") statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value) VALUES (?,?,?,'PROGRESS_REMARK',?)").bind(crypto.randomUUID(),taskId,actor.id,String(body.comment).trim()));
+        if(["STATUS","SUBMIT_REVIEW","APPROVE","REWORK"].includes(action)) statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value) VALUES (?,?,?,'PROGRESS_REMARK',?)").bind(crypto.randomUUID(),taskId,actor.id,String(action==="REWORK"?(body.comment||body.reason):(body.comment)).trim()));
         await env.DB.batch(statements);
         return withCors(json({ ok:true }), env);
       }
