@@ -20,7 +20,7 @@ export default function OperationsExtensions({employee}:Props){
   const [status,setStatus]=useState("ALL");
   const [priority,setPriority]=useState("ALL");
   const [department,setDepartment]=useState("ALL");
-  const [assignee,setAssignee]=useState("");
+  const [assignee,setAssignee]=useState("ALL");
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
 
@@ -46,9 +46,10 @@ export default function OperationsExtensions({employee}:Props){
     (status==="ALL"||task.status===status)&&
     (priority==="ALL"||task.priority===priority)&&
     (department==="ALL"||task.department_name===department)&&
-    (!assignee||String(task.assignee_names||"").toLowerCase().includes(assignee.toLowerCase()))
+    (assignee==="ALL"||String(task.assignee_names||"").split(",").map((name:string)=>name.trim()).includes(assignee))
   ),[tasks,status,priority,department,assignee]);
   const departments=useMemo(()=>Array.from(new Set(tasks.map(t=>String(t.department_name||"")).filter(Boolean))).sort(),[tasks]);
+  const assignees=useMemo(()=>Array.from(new Set(tasks.flatMap(t=>String(t.assignee_names||"").split(",").map((name:string)=>name.trim()).filter(Boolean)))).sort(),[tasks]);
   const cells=useMemo(()=>{
     const [year,monthNumber]=month.split("-").map(Number);
     const first=new Date(year,monthNumber-1,1);
@@ -94,7 +95,7 @@ export default function OperationsExtensions({employee}:Props){
         <select style={field} value={status} onChange={e=>setStatus(e.target.value)}><option value="ALL">All statuses</option>{["NEW","ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select>
         <select style={field} value={priority} onChange={e=>setPriority(e.target.value)}><option value="ALL">All priorities</option>{["LOW","MEDIUM","HIGH","URGENT"].map(v=><option key={v}>{v}</option>)}</select>
         <select style={field} value={department} onChange={e=>setDepartment(e.target.value)}><option value="ALL">All departments</option>{departments.map(v=><option key={v}>{v}</option>)}</select>
-        <input style={field} value={assignee} onChange={e=>setAssignee(e.target.value)} placeholder="Search assignee"/>
+        <select style={field} value={assignee} onChange={e=>setAssignee(e.target.value)}><option value="ALL">All assignees</option>{assignees.map(name=><option key={name} value={name}>{name}</option>)}</select>
       </div>
       <div className="calendar-grid" style={{display:"grid",gridTemplateColumns:"repeat(7,minmax(0,1fr))",gap:5}}>
         {["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(day=><div key={day} style={{padding:"8px 3px",textAlign:"center",fontSize:11,fontWeight:800,color:"#61796b"}}>{day}</div>)}
