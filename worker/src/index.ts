@@ -335,8 +335,11 @@ export default {
           const allowedForManager = ["ASSIGNED","IN_PROGRESS","ON_HOLD","CANCELLED"].includes(status) && managerCanUpdate;
           if (!allowedForAssignee && !allowedForManager) return withCors(json({ error: "This status update is not permitted." }, 403), env);
           if (["COMPLETED","CANCELLED","UNDER_REVIEW"].includes(task.status)) return withCors(json({ error: "This task cannot be moved to that status." }, 409), env);
-          if (status === "CANCELLED" && !String(body.reason || "").trim()) return withCors(json({ error: "A reason is required to cancel a task." }, 400), env);
-          oldValue = task.status; newValue = status; reason = String(body.reason || "").trim(); eventType = status === "CANCELLED" ? "TASK_CANCELLED" : "STATUS_CHANGED";
+          const progressRemark=String(body.comment||"").trim();
+          if(!progressRemark||progressRemark.length>2000)return withCors(json({error:"Add a progress remark (up to 2,000 characters) before changing the task status."},400),env);
+          const cancellationReason=String(body.reason||"").trim();
+          if(status==="CANCELLED"&&!cancellationReason)return withCors(json({error:"A reason is required to cancel a task."},400),env);
+          oldValue = task.status; newValue = status; reason = status==="CANCELLED" ? "Cancellation reason: "+cancellationReason+" | Progress remark: "+progressRemark : progressRemark; eventType = status === "CANCELLED" ? "TASK_CANCELLED" : "STATUS_CHANGED";
           update = env.DB.prepare("UPDATE tasks SET status=?,updated_at=? WHERE id=?").bind(status,now,taskId);
         } else if (action === "SUBMIT_REVIEW") {
           if (!isAssignee || !["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status)) return withCors(json({ error: "Only an assigned employee can submit active work for review." }, 403), env);
@@ -364,6 +367,7 @@ export default {
         const statements = [];
         if (update) statements.push(update);
         statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,old_value,new_value,reason) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),taskId,actor.id,eventType,oldValue || null,newValue || null,reason || null));
+        if(action==="STATUS") statements.push(env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value) VALUES (?,?,?,'PROGRESS_REMARK',?)").bind(crypto.randomUUID(),taskId,actor.id,String(body.comment).trim()));
         await env.DB.batch(statements);
         return withCors(json({ ok:true }), env);
       }
