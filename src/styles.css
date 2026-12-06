@@ -352,3 +352,8 @@
 .calendar-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;color:#244b39}
 .calendar-list{display:grid;gap:0}
 @media(max-width:760px){.extension-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.extension-tab{justify-content:flex-start;min-width:0}.extension-row{align-items:flex-start;flex-direction:column}.extension-row-actions{width:100%}.extension-row-actions button{flex:1}.calendar-toolbar{flex-wrap:wrap}.calendar-toolbar strong{order:-1;width:100%;text-align:center}}
+
+
+/* Unread notification count in the persistent workspace navigation */
+.nav-notification-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;margin-left:auto;padding:0 5px;border-radius:999px;background:#c83f36;color:#fff;font-size:10px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;box-sizing:border-box}
+.nav-item.selected .nav-notification-count{background:#fff;color:#155640}
