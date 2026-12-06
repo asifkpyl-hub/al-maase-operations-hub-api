@@ -402,14 +402,24 @@ async function googleAccessToken(serviceJson:string):Promise<string>{
   if(!tokenResponse.ok||!tokenData.access_token)throw new Error("Google OAuth failed: "+(tokenData.error_description||tokenData.error||tokenResponse.status));
   return tokenData.access_token;
 }
-async function appendUniqueSheetRows(token:string,spreadsheetId:string,tab:string,rows:any[][]):Promise<number>{
-  if(!rows.length)return 0;
+async function appendUniqueSheetRows(token:string,spreadsheetId:string,tab:string,headers:string[],rows:any[][]):Promise<number>{
   const base="https://sheets.googleapis.com/v4/spreadsheets/"+encodeURIComponent(spreadsheetId)+"/values/";
-  const range=encodeURIComponent(tab+"!A:A");
+  const range=encodeURIComponent(tab+"!A:Z");
   const existingResponse=await fetch(base+range,{headers:{authorization:"Bearer "+token}});
   const existingData=await existingResponse.json() as any;
   if(!existingResponse.ok)throw new Error("Google Sheets read failed for "+tab+": "+(existingData.error?.message||existingResponse.status));
-  const existing=new Set<string>((existingData.values||[]).slice(1).map((row:any[])=>String(row[0]||"")));
+  const values:any[][]=existingData.values||[];
+  let existingRows=values;
+  if(!values.length){
+    const headerUrl=base+encodeURIComponent(tab+"!A1")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS";
+    const headerResponse=await fetch(headerUrl,{method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json"},body:JSON.stringify({majorDimension:"ROWS",values:[headers]})});
+    const headerData=await headerResponse.json() as any;
+    if(!headerResponse.ok)throw new Error("Google Sheets header creation failed for "+tab+": "+(headerData.error?.message||headerResponse.status));
+    existingRows=[headers];
+  }else if(String(values[0]?.[0]||"")!=="Record ID"&&String(values[0]?.[0]||"")!=="Activity ID"){
+    throw new Error("The first row in "+tab+" is not the expected header. Please clear the tab or add the documented header row before retrying.");
+  }
+  const existing=new Set<string>(existingRows.slice(1).map((row:any[])=>String(row[0]||"")));
   const fresh=rows.filter(row=>row[0]&&!existing.has(String(row[0])));
   if(!fresh.length)return 0;
   const appendUrl=base+encodeURIComponent(tab+"!A1")+":append?valueInputOption=RAW&insertDataOption=INSERT_ROWS";
@@ -439,8 +449,8 @@ async function runGoogleSheetsBackup(env:Env,periodType:"WEEKLY"|"MONTHLY",force
     const activityRows=(activities.results||[]).map((a:any)=>[a.id,a.task_id,a.actor_name,a.event_type,a.old_value,a.new_value,a.reason,a.created_at]);
     const token=await googleAccessToken(env.GOOGLE_SERVICE_ACCOUNT_JSON);
     const prefix=periodType==="WEEKLY"?"AlMaase_Weekly_":"AlMaase_Monthly_";
-    const taskCount=await appendUniqueSheetRows(token,env.GOOGLE_SHEETS_SPREADSHEET_ID,prefix+"Tasks",taskRows);
-    const activityCount=await appendUniqueSheetRows(token,env.GOOGLE_SHEETS_SPREADSHEET_ID,prefix+"Activity",activityRows);
+    const taskCount=await appendUniqueSheetRows(token,env.GOOGLE_SHEETS_SPREADSHEET_ID,prefix+"Tasks",["Record ID","Task title","Department","Assignees","Category","Status","Priority","Created at","Original deadline","Current deadline","Completed at"],taskRows);
+    const activityCount=await appendUniqueSheetRows(token,env.GOOGLE_SHEETS_SPREADSHEET_ID,prefix+"Activity",["Activity ID","Task ID","Actor","Event type","Previous value","New value","Reason","Created at"],activityRows);
     await env.DB.prepare("UPDATE backup_runs SET status='SUCCESS',task_count=?,activity_count=?,completed_at=?,error_message=NULL WHERE id=?").bind(taskCount,activityCount,new Date().toISOString(),runId).run();
     return {ok:true,periodType,periodKey:key,taskCount,activityCount};
   }catch(error){
