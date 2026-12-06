@@ -59,6 +59,10 @@ export default function App() {
   const [backupRuns, setBackupRuns] = useState<any[]>([]);
   const [backupConfigured, setBackupConfigured] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
+  const [appDialog, setAppDialog] = useState<any>(null);
+  const [dialogValue, setDialogValue] = useState("");
+  const [dialogReason, setDialogReason] = useState("");
+  const [dialogBusy, setDialogBusy] = useState(false);
 
   async function loadSession() {
     try {
@@ -123,7 +127,10 @@ export default function App() {
     setNotice("Task updated."); await loadTasks();
   }
 
-  async function addTaskRemark(taskId: string) { const comment = window.prompt("Enter progress remark:"); if (comment?.trim()) await updateTask(taskId,"COMMENT",{comment:comment.trim()}); }
+  function openTextDialog(title: string, description: string, onSubmit: (value: string, reason?: string) => Promise<void>, options: any = {}) { setDialogValue(options.value || ""); setDialogReason(""); setAppDialog({kind:options.kind||"text",title,description,onSubmit,...options}); }
+  async function submitAppDialog() { if (!appDialog?.onSubmit || (!dialogValue.trim() && appDialog.kind!=="confirm")) return; setDialogBusy(true); try { await appDialog.onSubmit(dialogValue.trim(),dialogReason.trim()); setAppDialog(null); } catch(e) { setNotice(e instanceof Error?e.message:"The request could not be completed."); } finally { setDialogBusy(false); } }
+  async function showTaskActivity(task: Task) { setAppDialog({kind:"loading",title:"Task activity",description:task.title,rows:[]}); try { const response=await fetch("/api/tasks/"+task.id+"/activity",{credentials:"same-origin"}); const data=await response.json(); if(!response.ok)throw new Error(data.error||"Activity could not be loaded."); setAppDialog({kind:"activity",title:"Task activity",description:task.title,rows:data.data||[]}); } catch(e) { setAppDialog({kind:"message",title:"Unable to load activity",description:e instanceof Error?e.message:"Please try again."}); } }
+  async function addTaskRemark(taskId: string) { openTextDialog("Add progress remark","Enter a clear update about the work completed or progress made.",async comment=>{await updateTask(taskId,"COMMENT",{comment});}); }
 
   async function addEmployee(e: FormEvent) {
     e.preventDefault();
@@ -160,7 +167,11 @@ export default function App() {
   }
 
   async function resetEmployeePassword(person: any) {
-    if (!window.confirm(`Reset the password for ${person.full_name}? Their existing sessions will be signed out.`)) return;
+    setAppDialog({kind:"confirm",title:"Reset employee password?",description:`Reset the password for ${person.full_name}? Their existing sessions will be signed out.`,onSubmit:async()=>{await performEmployeePasswordReset(person);}}); return;
+    await performEmployeePasswordReset(person);
+  }
+
+  async function performEmployeePasswordReset(person: any) {
     setNotice("");
     setResetCredential(null);
     setResettingEmployeeId(person.id);
@@ -426,15 +437,29 @@ export default function App() {
           <div className="task-row"><div className="task-title"><strong>{task.title}</strong><span>{task.category.replaceAll("_"," ")} · {task.department_name || ""}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No deadline"}</span></div>
           <p className="task-assignees">Assigned: {task.assignee_names || task.assignee_id}</p>
           <div className="task-actions">
-            {task.status !== "COMPLETED" && task.status !== "CANCELLED" && task.status !== "UNDER_REVIEW" && <label className="task-status-control">Update status<select aria-label={"Update status for "+task.title} value={task.status} onChange={e=>{const nextStatus=e.target.value;const reason=nextStatus==="CANCELLED"?window.prompt("Reason for cancelling this task:"):undefined;if(nextStatus==="CANCELLED"&&!reason?.trim())return;void updateTask(task.id,"STATUS",{status:nextStatus,...(reason?{reason:reason.trim()}:{})});}}><option value="ASSIGNED">Assigned</option><option value="IN_PROGRESS">In progress</option><option value="ON_HOLD">On hold</option><option value="CANCELLED">Cancelled</option></select></label>}
+            {task.status !== "COMPLETED" && task.status !== "CANCELLED" && task.status !== "UNDER_REVIEW" && <label className="task-status-control">Update status<select aria-label={"Update status for "+task.title} value={task.status} onChange={e=>{const nextStatus=e.target.value;if(nextStatus==="CANCELLED"){openTextDialog("Cancel task","Please provide a reason. This will be saved in the task history.",async reason=>{await updateTask(task.id,"STATUS",{status:nextStatus,reason});});return;}void updateTask(task.id,"STATUS",{status:nextStatus});}}><option value="ASSIGNED">Assigned</option><option value="IN_PROGRESS">In progress</option><option value="ON_HOLD">On hold</option><option value="CANCELLED">Cancelled</option></select></label>}
             {["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && <button onClick={() => updateTask(task.id,"SUBMIT_REVIEW")}>Submit for review</button>}
-            {task.status === "UNDER_REVIEW" && ["OWNER","MD","MANAGER"].includes(employee.role) && <><button onClick={() => updateTask(task.id,"APPROVE")}>Approve</button><button onClick={() => {const reason=window.prompt("Reason for rework:");if(reason?.trim())void updateTask(task.id,"REWORK",{reason:reason.trim()});}}>Request rework</button></>}
+            {task.status === "UNDER_REVIEW" && ["OWNER","MD","MANAGER"].includes(employee.role) && <><button onClick={() => updateTask(task.id,"APPROVE")}>Approve</button><button onClick={() => openTextDialog("Request rework","Explain what needs to be corrected before this task can be approved.",async reason=>{await updateTask(task.id,"REWORK",{reason});})}>Request rework</button></>}
             {task.status !== "COMPLETED" && task.status !== "CANCELLED" && <button onClick={() => addTaskRemark(task.id)}>Add progress remark</button>}
-            {["OWNER","MD","MANAGER"].includes(employee.role) && task.status !== "COMPLETED" && task.status !== "CANCELLED" && <button onClick={() => {const dueDate=window.prompt("New deadline (YYYY-MM-DD):",task.due_date || "");const reason=dueDate ? window.prompt("Reason for changing the deadline:") : "";if(dueDate && reason?.trim())void updateTask(task.id,"CHANGE_DEADLINE",{dueDate,reason:reason.trim()});}}>Change deadline</button>}
-            <button onClick={async () => {const response=await fetch("/api/tasks/"+task.id+"/activity",{credentials:"same-origin"});const data=await response.json();window.alert((data.data || []).map((a:any)=>a.event_type+" — "+a.actor_name+" — "+(a.new_value || a.reason || "")).join("\n") || "No activity yet.");}}>View activity</button>
+            {["OWNER","MD","MANAGER"].includes(employee.role) && task.status !== "COMPLETED" && task.status !== "CANCELLED" && <button onClick={() => openTextDialog("Change task deadline","Select the new deadline and provide a reason for the change.",async(dueDate,reason)=>{if(!reason)throw new Error("A reason is required.");await updateTask(task.id,"CHANGE_DEADLINE",{dueDate,reason});},{kind:"deadline",value:task.due_date || ""})}>Change deadline</button>}
+            <button onClick={() => void showTaskActivity(task)}>View activity</button>
           </div>
         </article>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks found</strong><p>Create a task or change the status filter.</p></div>}
       </section>}
-    </main>
+    
+      {appDialog && <div className="app-dialog-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!dialogBusy)setAppDialog(null);}}>
+        <section className="app-dialog" role="dialog" aria-modal="true" aria-labelledby="app-dialog-title">
+          <header className="app-dialog-header"><div><span className="eyebrow">AL MAASE / OPERATIONS HUB</span><h2 id="app-dialog-title">{appDialog.title}</h2><p>{appDialog.description}</p></div><button className="dialog-close" onClick={()=>setAppDialog(null)} aria-label="Close dialog">×</button></header>
+          {appDialog.kind==="activity" && <div className="app-dialog-table-wrap"><table className="app-dialog-table"><thead><tr><th>Activity</th><th>Updated by</th><th>Details</th><th>Date</th></tr></thead><tbody>{appDialog.rows.length?appDialog.rows.map((row:any,index:number)=><tr key={row.id||index}><td>{String(row.event_type||"").replaceAll("_"," ")}</td><td>{row.actor_name||"—"}</td><td>{row.new_value||row.reason||row.old_value||"—"}</td><td>{row.created_at?new Date(row.created_at).toLocaleString():"—"}</td></tr>):<tr><td colSpan={4} className="dialog-empty">No activity has been recorded yet.</td></tr>}</tbody></table></div>}
+          {appDialog.kind==="loading" && <div className="dialog-loading">Loading activity…</div>}
+          {appDialog.kind==="message" && <p className="dialog-message">{appDialog.description}</p>}
+          {appDialog.kind==="text" && <label className="dialog-field"><span>Details</span><textarea autoFocus rows={4} value={dialogValue} onChange={e=>setDialogValue(e.target.value)} placeholder="Type here…"/></label>}
+          {appDialog.kind==="deadline" && <div className="dialog-fields"><label className="dialog-field"><span>New deadline</span><input type="date" value={dialogValue} onChange={e=>setDialogValue(e.target.value)}/></label><label className="dialog-field"><span>Reason for change</span><textarea rows={3} value={dialogReason} onChange={e=>setDialogReason(e.target.value)} placeholder="Explain why the deadline is changing…"/></label></div>}
+          {appDialog.kind==="confirm" && <p className="dialog-message">{appDialog.description}</p>}
+          {["text","deadline","confirm"].includes(appDialog.kind) && <footer className="app-dialog-actions"><button className="secondary-action" onClick={()=>setAppDialog(null)} disabled={dialogBusy}>Cancel</button><button className="primary-action" onClick={()=>void submitAppDialog()} disabled={dialogBusy||(appDialog.kind!=="confirm"&&(!dialogValue.trim()||(appDialog.kind==="deadline"&&!dialogReason.trim())))}>{dialogBusy?"Please wait…":appDialog.kind==="confirm"?"Confirm":"Save"}</button></footer>}
+          {["activity","message"].includes(appDialog.kind) && <footer className="app-dialog-actions"><button className="primary-action" onClick={()=>setAppDialog(null)}>Close</button></footer>}
+        </section>
+      </div>}
+</main>
   </div>;
 }
