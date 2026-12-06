@@ -48,6 +48,8 @@ export default function App() {
   const [taskFilter, setTaskFilter] = useState("ALL");
   const [analytics, setAnalytics] = useState<any>(null);
   const [reportRows, setReportRows] = useState<any[]>([]);
+  const [reportActivityRows, setReportActivityRows] = useState<any[]>([]);
+  const [reportOverdue, setReportOverdue] = useState(false);
   const [reportFrom, setReportFrom] = useState("");
   const [reportTo, setReportTo] = useState("");
   const [reportDepartment, setReportDepartment] = useState("");
@@ -197,9 +199,17 @@ export default function App() {
   }
   async function generateReport() {
     setReportLoading(true);setNotice("");
-    try { const params=new URLSearchParams();if(reportFrom)params.set("from",reportFrom);if(reportTo)params.set("to",reportTo);if(reportDepartment)params.set("departmentId",reportDepartment);if(reportEmployee)params.set("employeeId",reportEmployee);if(reportStatus)params.set("status",reportStatus);
-      const response=await fetch("/api/reports/tasks?"+params.toString(),{credentials:"same-origin"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Report could not be generated.");setReportRows(data.data||[]);setNotice("Report generated: "+(data.data||[]).length+" task records.");
+    try { const params=new URLSearchParams();if(reportFrom)params.set("from",reportFrom);if(reportTo)params.set("to",reportTo);if(reportDepartment)params.set("departmentId",reportDepartment);if(reportEmployee)params.set("employeeId",reportEmployee);if(reportStatus)params.set("status",reportStatus);if(reportOverdue)params.set("overdue","1");
+      const [response,activityResponse]=await Promise.all([fetch("/api/reports/tasks?"+params.toString(),{credentials:"same-origin"}),fetch("/api/reports/activity?"+params.toString(),{credentials:"same-origin"})]);const data=await response.json();const activityData=await activityResponse.json();if(!response.ok)throw new Error(data.error||"Task report could not be generated.");if(!activityResponse.ok)throw new Error(activityData.error||"Activity report could not be generated.");setReportRows(data.data||[]);setReportActivityRows(activityData.data||[]);setNotice("Report generated: "+(data.data||[]).length+" tasks and "+(activityData.data||[]).length+" activity records.");
     }catch(e){setNotice(e instanceof Error?e.message:"Report could not be generated.");}finally{setReportLoading(false);}
+  }
+  function downloadActivityCsv() {
+    if(!reportActivityRows.length){setNotice("No activity records are available for this report.");return;}
+    const columns=["Activity ID","Task ID","Task title","Department","Actor","Event","Previous value","New value","Reason","Date"];
+    const fields=["id","task_id","task_title","department_name","actor_name","event_type","old_value","new_value","reason","created_at"];
+    const quote=(v:any)=>'"'+String(v??"").replace(/"/g,'""')+'"';
+    const csv=[columns.map(quote).join(","),...reportActivityRows.map(row=>fields.map(k=>quote(row[k])).join(","))].join("\\r\\n");
+    const blob=new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Activity_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
   }
   function downloadTaskCsv() {
     if(!reportRows.length){setNotice("Generate a report with records before downloading.");return;}
@@ -362,10 +372,11 @@ export default function App() {
            <label>Created to<input type="date" value={reportTo} onChange={e=>setReportTo(e.target.value)}/></label>
            {["OWNER","MD"].includes(employee.role) && <label>Department<select value={reportDepartment} onChange={e=>setReportDepartment(e.target.value)}><option value="">All departments</option>{departments.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>}
            {employee.role!=="EXECUTIVE" && <label>Employee<select value={reportEmployee} onChange={e=>setReportEmployee(e.target.value)}><option value="">All employees</option>{managedEmployees.map(p=><option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label>}
+           <label className="report-checkbox"><input type="checkbox" checked={reportOverdue} onChange={e=>setReportOverdue(e.target.checked)}/> Overdue tasks only</label>
            <label>Status<select value={reportStatus} onChange={e=>setReportStatus(e.target.value)}><option value="">All statuses</option>{["ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v=><option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label>
          </div>
-         <div className="report-actions"><button className="primary-action" onClick={()=>void generateReport()} disabled={reportLoading}>{reportLoading?"Generating…":"Generate report"}</button><button className="secondary-action" onClick={downloadTaskCsv} disabled={!reportRows.length}><Download size={15}/> Download CSV for Excel</button><button className="secondary-action" onClick={()=>window.print()} disabled={!reportRows.length}><FileText size={15}/> Print / Save PDF</button></div>
-         <div className="report-results"><div className="content-heading"><div><h3>Report results</h3><p>{reportRows.length} records</p></div></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Task</th><th>Department</th><th>Assignees</th><th>Status</th><th>Priority</th><th>Deadline</th><th>Completed</th></tr></thead><tbody>{reportRows.map(row=><tr key={row.id}><td>{row.title}</td><td>{row.department_name}</td><td>{row.assignees}</td><td>{row.status.replaceAll("_"," ")}</td><td>{row.priority}</td><td>{row.due_date||"—"}</td><td>{row.completed_at||"—"}</td></tr>)}{!reportRows.length&&<tr><td colSpan={7} className="table-empty">No report generated yet, or no matching records.</td></tr>}</tbody></table></div></div>
+         <div className="report-actions"><button className="primary-action" onClick={()=>void generateReport()} disabled={reportLoading}>{reportLoading?"Generating…":"Generate report"}</button><button className="secondary-action" onClick={downloadTaskCsv} disabled={!reportRows.length}><Download size={15}/> Download task CSV</button><button className="secondary-action" onClick={downloadActivityCsv} disabled={!reportActivityRows.length}><Download size={15}/> Download activity CSV</button><button className="secondary-action" onClick={()=>window.print()} disabled={!reportRows.length}><FileText size={15}/> Print / Save PDF</button></div>
+         <div className="report-results"><div className="content-heading"><div><h3>Report results</h3><p>{reportRows.length} tasks · {reportActivityRows.length} activity records</p></div></div><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Task</th><th>Department</th><th>Assignees</th><th>Status</th><th>Priority</th><th>Deadline</th><th>Completed</th></tr></thead><tbody>{reportRows.map(row=><tr key={row.id}><td>{row.title}</td><td>{row.department_name}</td><td>{row.assignees}</td><td>{row.status.replaceAll("_"," ")}</td><td>{row.priority}</td><td>{row.due_date||"—"}</td><td>{row.completed_at||"—"}</td></tr>)}{!reportRows.length&&<tr><td colSpan={7} className="table-empty">No report generated yet, or no matching records.</td></tr>}</tbody></table></div></div>
        </section> : activeView === "employees" ? <section className="content-card admin-page">
         <div className="content-heading"><div><h3>Employee register</h3><p>Create and review company user accounts and access roles.</p></div>{employee.role === "OWNER" && <button className="primary-action" onClick={() => setEmployeeFormOpen(v => !v)}>{employeeFormOpen ? "Close form" : "＋ Add employee"}</button>}</div>
         {notice && <div className={notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("unable") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}
