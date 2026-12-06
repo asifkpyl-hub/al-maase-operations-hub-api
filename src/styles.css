@@ -116,3 +116,43 @@
     font-size: 10px;
   }
 }
+
+
+/* Mobile header: logo and Operations Hub on one line; sticky navigation */
+@media (max-width: 760px) {
+  .app-sidebar {
+    position: sticky !important; top: 0 !important; z-index: 1000;
+    width: 100%; height: auto !important; min-height: 0 !important;
+    max-height: none !important; overflow: visible !important;
+    display: block !important;
+    padding: max(9px, env(safe-area-inset-top)) 14px 9px !important;
+    box-shadow: 0 5px 16px rgba(13, 48, 39, .14);
+  }
+  .app-brand {
+    display: flex !important; flex-direction: row !important;
+    flex-wrap: nowrap !important; justify-content: flex-start !important;
+    align-items: center !important; gap: 10px !important; width: 100%;
+    padding: 0 100px 9px 0 !important; min-height: 0 !important;
+  }
+  .sidebar-logo-panel {
+    flex: 0 1 145px !important; width: 145px !important;
+    max-width: 42vw !important; min-width: 0; padding: 4px !important;
+  }
+  .app-brand-caption {
+    flex: 0 1 auto; min-width: 0; font-size: 10px !important;
+    line-height: 1.2; letter-spacing: 1px !important;
+    text-align: left !important; white-space: nowrap !important;
+  }
+  .app-sidebar > .nav-item { vertical-align: middle; max-width: 100%; white-space: nowrap; }
+  .sidebar-bottom {
+    position: absolute !important; top: max(10px, env(safe-area-inset-top)) !important;
+    right: 12px !important; margin: 0 !important; border: 0 !important; padding: 0 !important;
+  }
+}
+@media (max-width: 380px) {
+  .app-sidebar { padding-left: 10px !important; padding-right: 10px !important; }
+  .app-brand { gap: 7px !important; padding-right: 83px !important; }
+  .sidebar-logo-panel { flex-basis: 125px !important; max-width: 39vw !important; }
+  .app-brand-caption { font-size: 9px !important; letter-spacing: .6px !important; }
+  .sidebar-bottom { right: 8px !important; }
+}
