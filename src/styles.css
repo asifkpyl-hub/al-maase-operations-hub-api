@@ -156,3 +156,21 @@
   .app-brand-caption { font-size: 9px !important; letter-spacing: .6px !important; }
   .sidebar-bottom { right: 8px !important; }
 }
+
+
+/* Prevent the sticky mobile menu from stretching to the full page height */
+@media (max-width: 760px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto 1fr !important;
+    align-items: start !important;
+  }
+  .app-sidebar {
+    align-self: start !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    position: sticky !important;
+    top: 0 !important;
+  }
+}
