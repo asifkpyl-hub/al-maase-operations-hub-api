@@ -327,7 +327,7 @@ export default {
         let reason = String(body.reason || body.comment || "").trim();
         if (action === "COMMENT") {
           if (!reason || reason.length > 2000) return withCors(json({ error: "Enter a progress remark (up to 2,000 characters)." }, 400), env);
-          eventType = "PROGRESS_REMARK"; newValue = reason; reason = "";
+          eventType = "PROGRESS_REMARK"; oldValue = task.status; newValue = reason; reason = "";
         } else if (action === "STATUS") {
           const status = String(body.status || "");
           const managerCanUpdate = isManager;
