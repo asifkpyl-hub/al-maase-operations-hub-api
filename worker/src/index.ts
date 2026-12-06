@@ -331,7 +331,7 @@ export default {
         } else if (action === "STATUS") {
           const status = String(body.status || "");
           const managerCanUpdate = isManager;
-          const allowedForAssignee = ["IN_PROGRESS","ON_HOLD"].includes(status) && isAssignee;
+          const allowedForAssignee = ["IN_PROGRESS","ON_HOLD","CANCELLED"].includes(status) && isAssignee;
           const allowedForManager = ["ASSIGNED","IN_PROGRESS","ON_HOLD","CANCELLED"].includes(status) && managerCanUpdate;
           if (!allowedForAssignee && !allowedForManager) return withCors(json({ error: "This status update is not permitted." }, 403), env);
           if (["COMPLETED","CANCELLED","UNDER_REVIEW"].includes(task.status)) return withCors(json({ error: "This task cannot be moved to that status." }, 409), env);
