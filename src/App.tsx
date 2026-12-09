@@ -300,8 +300,11 @@ export default function App() {
       } catch { /* Keep the last known count if the network is temporarily unavailable. */ }
     };
     void refreshUnreadCount();
-    const timer = window.setInterval(() => void refreshUnreadCount(), 30000);
-    return () => { active = false; window.clearInterval(timer); };
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshUnreadCount(); };
+    window.addEventListener("focus", refreshUnreadCount);
+    document.addEventListener("visibilitychange", onVisible);
+    const timer = window.setInterval(() => void refreshUnreadCount(), 5000);
+    return () => { active = false; window.clearInterval(timer); window.removeEventListener("focus", refreshUnreadCount); document.removeEventListener("visibilitychange", onVisible); };
   }, [employee]);
   useEffect(() => { if(employee && activeView === "performance") void loadAnalytics(); }, [employee,activeView]);
   useEffect(() => { if(employee && activeView === "backups" && employee.role === "OWNER") void loadBackups(); }, [employee,activeView]);
