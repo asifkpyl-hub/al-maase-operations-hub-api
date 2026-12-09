@@ -85,14 +85,14 @@ export default function App() {
     }
   }
 
-  async function loadTasks() {
+  async function loadTasks(quiet = false) {
     try {
       const response = await fetch(API + "/api/tasks", { credentials: "same-origin" });
       if (!response.ok) throw new Error("Tasks could not be loaded.");
       const data = await response.json();
       setTasks(data.data || []);
     } catch (e) {
-      setNotice(e instanceof Error ? e.message : "Tasks could not be loaded.");
+      if (!quiet) setNotice(e instanceof Error ? e.message : "Tasks could not be loaded.");
     }
   }
 
@@ -239,16 +239,33 @@ export default function App() {
     let active = true;
     const refreshUnreadCount = async () => {
       try {
-        const response = await fetch("/api/extensions/notifications/count", { credentials: "same-origin" });
+        const response = await fetch("/api/extensions/notifications/count", { credentials: "same-origin", cache: "no-store" });
         if (!response.ok) return;
         const result = await response.json();
         if (active) setUnreadNotificationCount(Math.max(0, Number(result.unreadCount) || 0));
       } catch { /* Keep the last known count if the network is temporarily unavailable. */ }
     };
     void refreshUnreadCount();
-    const timer = window.setInterval(() => void refreshUnreadCount(), 30000);
-    return () => { active = false; window.clearInterval(timer); };
+    const timer = window.setInterval(() => {
+      if (active && document.visibilityState === "visible") void refreshUnreadCount();
+    }, 8000);
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshUnreadCount(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [employee]);
+  useEffect(() => {
+    if (!employee) return;
+    const refreshWorkspace = () => {
+      if (document.visibilityState !== "visible") return;
+      void loadTasks(true);
+      if (activeView === "performance") void loadAnalytics();
+      if (activeView === "backups" && employee.role === "OWNER") void loadBackups();
+    };
+    const timer = window.setInterval(refreshWorkspace, 10000);
+    const onVisible = () => { if (document.visibilityState === "visible") refreshWorkspace(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [employee, activeView]);
   useEffect(() => { if(employee && activeView === "performance") void loadAnalytics(); }, [employee,activeView]);
   useEffect(() => { if(employee && activeView === "backups" && employee.role === "OWNER") void loadBackups(); }, [employee,activeView]);
 
