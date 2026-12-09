@@ -39,6 +39,7 @@ export default function OperationsExtensions({employee,onUnreadCountChange}:Prop
     finally{setBusy(false);}
   }
   useEffect(()=>{void load();},[tab,month]);
+  useEffect(()=>{const refresh=()=>void load();window.addEventListener("al-maase-refresh",refresh);const timer=window.setInterval(refresh,15000);return()=>{window.removeEventListener("al-maase-refresh",refresh);window.clearInterval(timer);};},[tab,month]);
   async function markRead(id:string){
     try{
       await api("/api/extensions/notifications/read","POST",{id});
