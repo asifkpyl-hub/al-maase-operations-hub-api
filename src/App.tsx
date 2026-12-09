@@ -365,9 +365,9 @@ export default function App() {
       {activeView === "overview" ? <>
       <section className="welcome-card"><div><span className="overline light">COMPANY WORKSPACE</span><h2>Your work, clearly in view.</h2><p>One place to manage responsibilities, priorities and delivery.</p></div><div className="welcome-art"><Activity size={38}/></div></section>
       <section className="metric-grid">
-        <article className="metric-card"><span className="metric-icon"><ClipboardList size={18}/></span><span>Open tasks</span><strong>{open}</strong><small>Active work items</small></article>
-        <article className="metric-card"><span className="metric-icon green"><CheckCircle2 size={18}/></span><span>Completed</span><strong>{completed}</strong><small>Approved completion status</small></article>
-        <article className="metric-card"><span className="metric-icon amber"><Clock3 size={18}/></span><span>In progress</span><strong>{inProgress}</strong><small>Currently being worked on</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("ALL");setActiveView("tasks");}}><span className="metric-icon"><ClipboardList size={18}/></span><span>Open tasks</span><strong>{open}</strong><small>View active tasks</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("COMPLETED");setActiveView("tasks");}}><span className="metric-icon green"><CheckCircle2 size={18}/></span><span>Completed</span><strong>{completed}</strong><small>View completed tasks</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("IN_PROGRESS");setActiveView("tasks");}}><span className="metric-icon amber"><Clock3 size={18}/></span><span>In progress</span><strong>{inProgress}</strong><small>View in-progress tasks</small></article>
         <article className="metric-card"><span className="metric-icon violet"><ShieldCheck size={18}/></span><span>Your access</span><strong className="access-value">{employee.role}</strong><small>Authenticated account</small></article>
       </section>
       <section className="content-card">
