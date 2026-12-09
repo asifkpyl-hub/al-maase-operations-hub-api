@@ -87,7 +87,7 @@ export default function App() {
 
   async function loadTasks() {
     try {
-      const response = await fetch(API + "/api/tasks", { credentials: "same-origin" });
+      const response = await fetch(API + "/api/tasks", { credentials: "same-origin", cache: "no-store", headers: { "cache-control": "no-cache" } });
       if (!response.ok) throw new Error("Tasks could not be loaded.");
       const data = await response.json();
       setTasks(data.data || []);
@@ -120,14 +120,14 @@ export default function App() {
     try {
       const response = await fetch("/api/tasks", { method:"POST", credentials:"same-origin", headers:{"content-type":"application/json"}, body:JSON.stringify({title:taskTitle,description:taskDescription,category:taskCategory,departmentId:taskDepartment || employee?.departmentId,assigneeIds:taskAssignees,priority:taskPriority,dueDate:taskDueDate || null}) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error || "Task could not be created.");
-      setTaskTitle(""); setTaskDescription(""); setTaskAssignees([]); setTaskDueDate(""); setTaskFormOpen(false); setNotice("Task created and assigned."); await loadTasks();
+      setTaskTitle(""); setTaskDescription(""); setTaskAssignees([]); setTaskDueDate(""); setTaskFormOpen(false); setNotice("Task created and assigned."); await loadTasks(); window.dispatchEvent(new Event("al-maase-task-changed"));
     } catch (e) { setNotice(e instanceof Error ? e.message : "Task could not be created."); } finally { setSavingTask(false); }
   }
 
   async function updateTask(taskId: string, action: string, extra: Record<string,string> = {}) {
     const response = await fetch("/api/tasks/" + taskId + "/action", {method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({action,...extra})});
     const data = await response.json(); if (!response.ok) { setNotice(data.error || "Task update failed."); return; }
-    setNotice("Task updated."); await loadTasks();
+    setNotice("Task updated."); await loadTasks(); window.dispatchEvent(new Event("al-maase-task-changed"));
   }
 
   function openTextDialog(title: string, description: string, onSubmit: (value: string, reason?: string) => Promise<void>, options: any = {}) { setDialogValue(options.value || ""); setDialogReason(""); setAppDialog({kind:options.kind||"text",title,description,onSubmit,...options}); }
@@ -258,7 +258,36 @@ export default function App() {
     const blob=new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"});const url=URL.createObjectURL(blob);const link=document.createElement("a");link.href=url;link.download="AlMaase_Task_Report_"+new Date().toISOString().slice(0,10)+".csv";link.click();URL.revokeObjectURL(url);
   }
   useEffect(() => { if (employee) { void loadTasks(); if (["OWNER","MD","MANAGER"].includes(employee.role)) void loadAdministration(); } }, [employee]);
-  useEffect(() => { if (!employee) return; const timer=window.setInterval(()=>{void loadTasks(); if(activeView==="extensions") window.dispatchEvent(new Event("al-maase-refresh"));},15000); return ()=>window.clearInterval(timer); }, [employee,activeView]);
+  // Near-real-time synchronization: poll every 5 seconds, refresh immediately when
+  // the tab becomes visible/focused or reconnects, and react to in-app task mutations.
+  useEffect(() => {
+    if (!employee) return;
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing || document.visibilityState === "hidden") return;
+      refreshing = true;
+      try {
+        await loadTasks();
+        if (activeView === "extensions") window.dispatchEvent(new Event("al-maase-refresh"));
+        if (activeView === "performance") await loadAnalytics();
+      } finally { refreshing = false; }
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") void refresh(); };
+    const onFocus = () => void refresh();
+    const onTaskChanged = () => void refresh();
+    const timer = window.setInterval(() => void refresh(), 5000);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onFocus);
+    window.addEventListener("al-maase-task-changed", onTaskChanged);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onFocus);
+      window.removeEventListener("al-maase-task-changed", onTaskChanged);
+    };
+  }, [employee, activeView]);
   useEffect(() => {
     if (!employee) { setUnreadNotificationCount(0); return; }
     let active = true;
