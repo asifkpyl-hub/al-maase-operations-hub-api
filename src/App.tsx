@@ -366,6 +366,7 @@ export default function App() {
   const completed = tasks.filter(t => t.status === "COMPLETED").length;
   const inProgress = tasks.filter(t => t.status === "IN_PROGRESS").length;
   const open = tasks.filter(t => !["COMPLETED", "CANCELLED"].includes(t.status)).length;
+  const filteredTasks = tasks.filter(t => taskFilter === "ALL" || (taskFilter === "OPEN" ? !["COMPLETED","CANCELLED"].includes(t.status) : t.status === taskFilter));
 
   return <div className="app-shell">
     <aside className="app-sidebar">
@@ -476,7 +477,7 @@ export default function App() {
           <button className="primary-action" type="submit" disabled={savingTask || !taskAssignees.length}>{savingTask ? "Creating…" : "Create and assign"}</button>
         </form>}
         <div className="task-toolbar"><label>Filter status<select value={taskFilter} onChange={e => setTaskFilter(e.target.value)}><option value="ALL">All tasks</option><option value="OPEN">Open tasks</option>{["ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v => <option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label></div>
-        {tasks.filter(t => taskFilter === "ALL" || (taskFilter === "OPEN" ? !["COMPLETED","CANCELLED"].includes(t.status) : t.status === taskFilter)).length ? <div className="task-list">{tasks.filter(t => taskFilter === "ALL" || t.status === taskFilter).map(task => <article className="task-card clickable-task" key={task.id} onClick={() => openTaskDetails(task)}>
+        {filteredTasks.length ? <div className="task-list">{filteredTasks.map(task => <article className="task-card clickable-task" key={task.id} onClick={() => openTaskDetails(task)}>
           <div className="task-row"><div className="task-title"><strong>{task.title}</strong><span>{task.category.replaceAll("_"," ")} · {task.department_name || ""}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No deadline"}</span></div>
           <p className="task-assignees">Assigned: {task.assignee_names || task.assignee_id}</p>
           <div className="task-actions" onClick={e=>e.stopPropagation()}>
