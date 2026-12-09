@@ -164,7 +164,7 @@ export default {
           const vals=actor.role==="MANAGER"?[start,end,actor.department_id]:actor.role==="EXECUTIVE"?[start,end,actor.id,actor.id]:[start,end];
           const result=await env.DB.prepare(`SELECT t.id,t.title,t.status,t.priority,t.due_date,d.name AS department_name,
             COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),a.full_name,'') AS assignee_names
-            FROM tasks t JOIN departments d ON d.id=t.department_id LEFT JOIN employees a ON a.id=t.assignee_id
+            FROM tasks t JOIN departments d ON d.id=t.department_id WHERE t.archived_at IS NULL LEFT JOIN employees a ON a.id=t.assignee_id
             WHERE t.due_date>=? AND t.due_date<? AND ${scope} ORDER BY t.due_date,t.priority DESC`).bind(...vals).all<any>();
           return withCors(json({data:result.results||[]}),env);
         }
@@ -339,6 +339,13 @@ export default {
         return withCors(json({data:result.results||[]}),env);
       }
 
+      if (url.pathname === "/api/backups/clear-history" && request.method === "POST") {
+        const actor=await authenticatedEmployee(request,env);
+        if(!actor)return withCors(json({error:"Authentication required."},401),env);
+        if(actor.role!=="OWNER")return withCors(json({error:"Only the Owner can clear backup history."},403),env);
+        await env.DB.prepare("DELETE FROM backup_runs").run();
+        return withCors(json({ok:true}),env);
+      }
       if (url.pathname === "/api/backups/logs" && request.method === "GET") {
         const actor=await authenticatedEmployee(request,env);
         if(!actor)return withCors(json({error:"Authentication required."},401),env);
