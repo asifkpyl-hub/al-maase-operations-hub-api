@@ -196,6 +196,29 @@ export default function App() {
 
 
 
+  function requestClearBackupHistory() {
+    setAppDialog({
+      kind: "confirm",
+      title: "Clear backup history?",
+      description: "This permanently deletes only backup history records from Cloudflare D1. Tasks and Google Sheets data will remain unchanged.",
+      preserveDialog: true,
+      onSubmit: async () => {
+        setAppDialog({
+          kind: "confirm",
+          title: "Confirm clearing backup history",
+          description: "Final confirmation: delete all backup history records from the app database?",
+          onSubmit: async () => {
+            const response = await fetch("/api/backups/clear-history", { method: "POST", credentials: "same-origin" });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || "Backup history could not be cleared.");
+            setNotice("Backup history cleared.");
+            await loadBackups();
+          }
+        });
+      }
+    });
+  }
+
   async function loadBackups() {
     try {const response=await fetch("/api/backups/logs",{credentials:"same-origin"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Backup history could not be loaded.");setBackupRuns(data.data||[]);setBackupConfigured(Boolean(data.configured));}
     catch(e){setNotice(e instanceof Error?e.message:"Backup history could not be loaded.");}
@@ -380,7 +403,7 @@ export default function App() {
          {notice && <div className={notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("unable") || notice.toLowerCase().includes("error") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}<button className="secondary-action" onClick={()=>void loadBackups()}>Refresh status</button></div>
          <div className={backupConfigured?"backup-configured":"backup-unconfigured"}>{backupConfigured?"Google Sheets credentials are configured.":"Google Sheets integration is not configured yet. Add the service-account credentials and spreadsheet ID in Cloudflare before running backups."}</div>
          {!backupConfigured && <p className="form-hint">Setup instructions are in docs/google-sheets-backup-setup.md in the GitHub repository. Create the four required tabs and share the spreadsheet with the service-account email.</p>}
-         <div className="report-actions"><button className="secondary-action" disabled={backupBusy||backupRuns.length===0} onClick={()=>setAppDialog({kind:"confirm",title:"Clear backup history?",description:"This permanently deletes only backup history records from Cloudflare D1. Tasks and Google Sheets data will remain unchanged.",preserveDialog:true,onSubmit:async()=>setAppDialog({kind:"confirm",title:"Confirm clearing backup history",description:"Final confirmation: delete all backup history records from the app database?",onSubmit:async()=>{const response=await fetch("/api/backups/clear-history",{method:"POST",credentials:"same-origin"});const data=await response.json();if(!response.ok)throw new Error(data.error||"Backup history could not be cleared.");setNotice("Backup history cleared.");await loadBackups();}}})}>Clear backup history</button><button className="primary-action" disabled={backupBusy||!backupConfigured} onClick={()=>void runBackup("WEEKLY")}>{backupBusy?"Running…":"Run / retry weekly backup"}</button><button className="secondary-action" disabled={backupBusy||!backupConfigured} onClick={()=>void runBackup("MONTHLY")}>Run / retry monthly backup</button></div>
+         <div className="report-actions"><button className="secondary-action" disabled={backupBusy||backupRuns.length===0} onClick={requestClearBackupHistory}>Clear backup history</button><button className="primary-action" disabled={backupBusy||!backupConfigured} onClick={()=>void runBackup("WEEKLY")}>{backupBusy?"Running…":"Run / retry weekly backup"}</button><button className="secondary-action" disabled={backupBusy||!backupConfigured} onClick={()=>void runBackup("MONTHLY")}>Run / retry monthly backup</button></div>
          <h3 className="report-section-title"><Database size={17}/> Recent backup history</h3>
          <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Type</th><th>Period</th><th>Status</th><th>Tasks added</th><th>Activity added</th><th>Started</th><th>Details</th></tr></thead><tbody>{backupRuns.map(run=><tr key={run.id}><td>{run.period_type}</td><td>{run.period_key}</td><td><span className={run.status==="SUCCESS"?"employee-active":run.status==="FAILED"?"employee-inactive":"status-pill"}>{run.status}</span></td><td>{run.task_count}</td><td>{run.activity_count}</td><td>{run.started_at}</td><td>{run.error_message||"—"}</td></tr>)}{!backupRuns.length&&<tr><td colSpan={7} className="table-empty">No backup runs recorded yet.</td></tr>}</tbody></table></div>
        </section> : activeView === "performance" ? <section className="content-card admin-page print-report">
