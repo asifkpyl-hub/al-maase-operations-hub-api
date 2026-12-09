@@ -24,8 +24,8 @@ export default function OperationsExtensions({employee,onUnreadCountChange}:Prop
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
 
-  async function load(){
-    setBusy(true);setNotice("");
+  async function load(showLoading=true){
+    if(showLoading){setBusy(true);setNotice("");}
     try{
       if(tab==="notifications"){
         const result=await api("/api/extensions/notifications");
@@ -36,9 +36,17 @@ export default function OperationsExtensions({employee,onUnreadCountChange}:Prop
         setTasks(result.data||[]);
       }
     }catch(error){setNotice(error instanceof Error?error.message:"Unable to load data.");}
-    finally{setBusy(false);}
+    finally{if(showLoading)setBusy(false);}
   }
-  useEffect(()=>{void load();},[tab,month]);
+  useEffect(()=>{
+    void load();
+    const timer=window.setInterval(()=>{
+      if(document.visibilityState==="visible")void load(false);
+    },10000);
+    const onVisible=()=>{if(document.visibilityState==="visible")void load(false);};
+    document.addEventListener("visibilitychange",onVisible);
+    return()=>{window.clearInterval(timer);document.removeEventListener("visibilitychange",onVisible);};
+  },[tab,month]);
   async function markRead(id:string){
     try{
       await api("/api/extensions/notifications/read","POST",{id});
