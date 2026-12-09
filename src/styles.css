@@ -357,3 +357,6 @@
 /* Unread notification count in the persistent workspace navigation */
 .nav-notification-count{display:inline-flex;align-items:center;justify-content:center;min-width:19px;height:19px;margin-left:auto;padding:0 5px;border-radius:999px;background:#c83f36;color:#fff;font-size:10px;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;box-sizing:border-box}
 .nav-item.selected .nav-notification-count{background:#fff;color:#155640}
+
+
+.header-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.install-app-button{white-space:nowrap}@media(max-width:760px){.header-actions{gap:6px}.install-app-button{font-size:10px;padding:8px 10px}}
