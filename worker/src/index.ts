@@ -497,7 +497,8 @@ export default {
           oldValue = task.status; newValue = "UNDER_REVIEW"; reason=reviewRemark; eventType = "SUBMITTED_FOR_REVIEW";
           update = env.DB.prepare("UPDATE tasks SET status='UNDER_REVIEW',updated_at=? WHERE id=?").bind(now,taskId);
         } else if (action === "APPROVE" || action === "REWORK") {
-          if (!isManager || task.status !== "UNDER_REVIEW") return withCors(json({ error: "Only the relevant manager can approve or return a task under review." }, 403), env);
+          const canReview = ["OWNER","MD"].includes(actor.role) || (actor.role === "MANAGER" && actor.department_id === task.department_id && task.created_by === actor.id);
+          if (!canReview || task.status !== "UNDER_REVIEW") return withCors(json({ error: "Only an Owner/MD administrator or the manager who created this task can approve or return it for rework." }, 403), env);
           if (action === "REWORK" && !reason) return withCors(json({ error: "Provide a reason for rework." }, 400), env);
           const approvalRemark=String(body.comment||body.reason||"").trim(); if(!approvalRemark||approvalRemark.length>2000)return withCors(json({error:"Add a progress remark before changing the review status."},400),env);
           reason=approvalRemark;
