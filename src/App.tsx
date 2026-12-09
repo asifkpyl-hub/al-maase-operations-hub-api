@@ -18,6 +18,8 @@ export default function App() {
   const [employee, setEmployee] = useState<Employee | null>(null);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [liveRevision, setLiveRevision] = useState(0);
+  const [installPrompt, setInstallPrompt] = useState<any>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(true);
@@ -237,18 +239,42 @@ export default function App() {
   useEffect(() => {
     if (!employee) { setUnreadNotificationCount(0); return; }
     let active = true;
+    let socket: WebSocket | null = null;
+    let retryTimer: number | undefined;
+    let retryDelay = 1000;
+    const connect = () => {
+      if (!active) return;
+      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(protocol + "//" + window.location.host + "/api/live");
+      socket.onopen = () => { retryDelay = 1000; };
+      socket.onmessage = event => { try { if (JSON.parse(String(event.data)).type === "invalidate") setLiveRevision(value => value + 1); } catch { /* Ignore malformed events. */ } };
+      socket.onclose = () => { if (!active) return; retryTimer = window.setTimeout(connect, retryDelay); retryDelay = Math.min(retryDelay * 2, 15000); };
+      socket.onerror = () => socket?.close();
+    };
     const refreshUnreadCount = async () => {
-      try {
-        const response = await fetch("/api/extensions/notifications/count", { credentials: "same-origin" });
-        if (!response.ok) return;
-        const result = await response.json();
-        if (active) setUnreadNotificationCount(Math.max(0, Number(result.unreadCount) || 0));
-      } catch { /* Keep the last known count if the network is temporarily unavailable. */ }
+      try { const response = await fetch("/api/extensions/notifications/count", { credentials: "same-origin" }); if (response.ok) { const result = await response.json(); if (active) setUnreadNotificationCount(Math.max(0, Number(result.unreadCount) || 0)); } }
+      catch { /* Keep the last known count during temporary network interruptions. */ }
     };
     void refreshUnreadCount();
-    const timer = window.setInterval(() => void refreshUnreadCount(), 30000);
-    return () => { active = false; window.clearInterval(timer); };
+    connect();
+    return () => { active = false; if (retryTimer) window.clearTimeout(retryTimer); socket?.close(); };
   }, [employee]);
+  useEffect(() => {
+    const capture = (event: Event) => { event.preventDefault(); setInstallPrompt(event); };
+    const installed = () => setInstallPrompt(null);
+    window.addEventListener("beforeinstallprompt", capture);
+    window.addEventListener("appinstalled", installed);
+    return () => { window.removeEventListener("beforeinstallprompt", capture); window.removeEventListener("appinstalled", installed); };
+  }, []);
+  useEffect(() => {
+    if (!employee || liveRevision === 0) return;
+    void loadTasks();
+    if (["OWNER","MD","MANAGER"].includes(employee.role)) void loadAdministration();
+    if (activeView === "performance") void loadAnalytics();
+    if (activeView === "backups" && employee.role === "OWNER") void loadBackups();
+    if (activeView === "reports") void generateReport();
+    void (async () => { try { const response = await fetch("/api/extensions/notifications/count", {credentials:"same-origin"}); if(response.ok){const data=await response.json();setUnreadNotificationCount(Math.max(0,Number(data.unreadCount)||0));} } catch { /* The next live event will retry. */ } })();
+  }, [employee, liveRevision, activeView]);
   useEffect(() => { if(employee && activeView === "performance") void loadAnalytics(); }, [employee,activeView]);
   useEffect(() => { if(employee && activeView === "backups" && employee.role === "OWNER") void loadBackups(); }, [employee,activeView]);
 
@@ -360,7 +386,7 @@ export default function App() {
       <div className="sidebar-bottom"><div className="avatar">{employee.fullName.slice(0,1).toUpperCase()}</div><div className="profile-text"><strong>{employee.fullName}</strong><span>{employee.role}</span></div><button className="icon-button" title="Sign out" onClick={logout}><LogOut size={16}/></button></div>
     </aside>
     <main className="app-main">
-      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>{activeView === "overview" ? "Operations overview" : activeView === "tasks" ? "Task Register" : activeView === "employees" ? "Employee Register" : activeView === "departments" ? "Departments" : activeView === "performance" ? "Performance dashboard" : activeView === "backups" ? "Data backups" : activeView === "extensions" ? "Notifications & Calendar" : "Reports & exports"}</h1><p>{activeView === "overview" ? "Welcome back, " + employee.fullName.split(" ")[0] + "." : activeView === "tasks" ? "Track responsibilities, priorities and delivery." : activeView === "employees" ? "Manage company users, roles and department access." : activeView === "departments" ? "View the company structure and team allocation." : activeView === "performance" ? "Monitor delivery, workload and completion performance." : activeView === "backups" ? "Monitor scheduled Google Sheets backups and retry failed periods." : activeView === "extensions" ? "Task notifications, deadline reminders and monthly calendar." : "Filter, export and print task records."}</p></div><div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></header>
+      <header className="main-header"><div><span className="overline">AL MAASE / WORKSPACE</span><h1>{activeView === "overview" ? "Operations overview" : activeView === "tasks" ? "Task Register" : activeView === "employees" ? "Employee Register" : activeView === "departments" ? "Departments" : activeView === "performance" ? "Performance dashboard" : activeView === "backups" ? "Data backups" : activeView === "extensions" ? "Notifications & Calendar" : "Reports & exports"}</h1><p>{activeView === "overview" ? "Welcome back, " + employee.fullName.split(" ")[0] + "." : activeView === "tasks" ? "Track responsibilities, priorities and delivery." : activeView === "employees" ? "Manage company users, roles and department access." : activeView === "departments" ? "View the company structure and team allocation." : activeView === "performance" ? "Monitor delivery, workload and completion performance." : activeView === "backups" ? "Monitor scheduled Google Sheets backups and retry failed periods." : activeView === "extensions" ? "Task notifications, deadline reminders and monthly calendar." : "Filter, export and print task records."}</p></div><div className="header-actions">{installPrompt && <button className="secondary-action install-app-button" onClick={async()=>{await (installPrompt as any).prompt();setInstallPrompt(null);}}><Download size={15}/> Install app</button>}<div className="role-chip"><ShieldCheck size={15}/> {employee.role}</div></div></header>
       {activeView === "overview" ? <>
       <section className="welcome-card"><div><span className="overline light">COMPANY WORKSPACE</span><h2>Your work, clearly in view.</h2><p>One place to manage responsibilities, priorities and delivery.</p></div><div className="welcome-art"><Activity size={38}/></div></section>
       <section className="metric-grid">
@@ -374,7 +400,7 @@ export default function App() {
         {tasks.length ? <div className="task-list">{tasks.slice(0,8).map(task => <div className="task-row" key={task.id}><div className="task-title"><strong>{task.title}</strong><span>{task.id} · {task.category.replaceAll("_"," ")}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No due date"}</span></div>)}</div> : <div className="empty-state"><div className="empty-icon"><ClipboardList size={23}/></div><strong>No tasks have been created yet</strong><p>Your company task register is connected and ready for its first task.</p></div>}
       </section>
       <div className="setup-note"><ShieldCheck size={16}/><span>Secure sign-in is active. Company records are stored in the AL MAASE database.</span></div>
-      </> : activeView === "extensions" ? <OperationsExtensions employee={employee} onUnreadCountChange={setUnreadNotificationCount}/> : activeView === "backups" ? <section className="content-card admin-page">
+      </> : activeView === "extensions" ? <OperationsExtensions employee={employee} onUnreadCountChange={setUnreadNotificationCount} liveRevision={liveRevision}/> : activeView === "backups" ? <section className="content-card admin-page">
          <div className="content-heading"><div><h3>Google Sheets backup</h3><p>Weekly and monthly catch-up backups. Each run appends any records not already present in Google Sheets.</p></div>
          {notice && <div className={notice.toLowerCase().includes("failed") || notice.toLowerCase().includes("could not") || notice.toLowerCase().includes("unable") || notice.toLowerCase().includes("error") ? "admin-notice admin-error" : "admin-notice"} role="status" aria-live="polite">{notice}</div>}<button className="secondary-action" onClick={()=>void loadBackups()}>Refresh status</button></div>
          <div className={backupConfigured?"backup-configured":"backup-unconfigured"}>{backupConfigured?"Google Sheets credentials are configured.":"Google Sheets integration is not configured yet. Add the service-account credentials and spreadsheet ID in Cloudflare before running backups."}</div>
