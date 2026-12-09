@@ -4,7 +4,7 @@ import { Bell, CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide
 type Props = { employee: { id:string; fullName:string; role:string; departmentId:string|null }; onUnreadCountChange?: (count:number)=>void };
 type Row = Record<string, any>;
 async function api(path:string,method="GET",body?:any){
-  const response=await fetch(path,{method,credentials:"same-origin",headers:body?{"content-type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
+  const response=await fetch(path,{method,credentials:"same-origin",cache:method==="GET"?"no-store":"default",headers:body?{"content-type":"application/json"}:{"cache-control":"no-cache"},body:body?JSON.stringify(body):undefined});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||"The request could not be completed.");
   return data;
@@ -24,8 +24,9 @@ export default function OperationsExtensions({employee,onUnreadCountChange}:Prop
   const [notice,setNotice]=useState("");
   const [busy,setBusy]=useState(false);
 
-  async function load(){
-    setBusy(true);setNotice("");
+  async function load(silent=false){
+    if(!silent)setBusy(true);
+    if(!silent)setNotice("");
     try{
       if(tab==="notifications"){
         const result=await api("/api/extensions/notifications");
@@ -35,11 +36,21 @@ export default function OperationsExtensions({employee,onUnreadCountChange}:Prop
         const result=await api("/api/extensions/calendar?month="+encodeURIComponent(month));
         setTasks(result.data||[]);
       }
-    }catch(error){setNotice(error instanceof Error?error.message:"Unable to load data.");}
-    finally{setBusy(false);}
+    }catch(error){if(!silent)setNotice(error instanceof Error?error.message:"Unable to load data.");}
+    finally{if(!silent)setBusy(false);}
   }
   useEffect(()=>{void load();},[tab,month]);
-  useEffect(()=>{const refresh=()=>void load();window.addEventListener("al-maase-refresh",refresh);const timer=window.setInterval(refresh,15000);return()=>{window.removeEventListener("al-maase-refresh",refresh);window.clearInterval(timer);};},[tab,month]);
+  useEffect(()=>{
+    let refreshing=false;
+    const refresh=async()=>{if(refreshing||document.visibilityState==="hidden")return;refreshing=true;try{await load(true);}finally{refreshing=false;}};
+    const onVisible=()=>{if(document.visibilityState==="visible")void refresh();};
+    window.addEventListener("al-maase-refresh",refresh);
+    window.addEventListener("al-maase-task-changed",refresh);
+    window.addEventListener("focus",refresh);
+    document.addEventListener("visibilitychange",onVisible);
+    const timer=window.setInterval(()=>void refresh(),5000);
+    return()=>{window.removeEventListener("al-maase-refresh",refresh);window.removeEventListener("al-maase-task-changed",refresh);window.removeEventListener("focus",refresh);document.removeEventListener("visibilitychange",onVisible);window.clearInterval(timer);};
+  },[tab,month]);
   async function markRead(id:string){
     try{
       await api("/api/extensions/notifications/read","POST",{id});
