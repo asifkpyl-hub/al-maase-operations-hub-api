@@ -3,6 +3,8 @@ name: Validate and deploy to Cloudflare
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
     inputs:
       apply_d1_migrations:
