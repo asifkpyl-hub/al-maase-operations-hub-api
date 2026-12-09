@@ -164,7 +164,7 @@ export default {
           const vals=actor.role==="MANAGER"?[start,end,actor.department_id]:actor.role==="EXECUTIVE"?[start,end,actor.id,actor.id]:[start,end];
           const result=await env.DB.prepare(`SELECT t.id,t.title,t.status,t.priority,t.due_date,d.name AS department_name,
             COALESCE((SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id),a.full_name,'') AS assignee_names
-            FROM tasks t JOIN departments d ON d.id=t.department_id WHERE t.archived_at IS NULL LEFT JOIN employees a ON a.id=t.assignee_id
+            FROM tasks t JOIN departments d ON d.id=t.department_id LEFT JOIN employees a ON a.id=t.assignee_id
             WHERE t.due_date>=? AND t.due_date<? AND ${scope} ORDER BY t.due_date,t.priority DESC`).bind(...vals).all<any>();
           return withCors(json({data:result.results||[]}),env);
         }
@@ -372,11 +372,11 @@ export default {
           FROM tasks t JOIN departments d ON d.id=t.department_id`;
         let query = env.DB.prepare(sql);
         if (["OWNER","MD"].includes(employee.role)) {
-          query = env.DB.prepare(sql + " ORDER BY t.created_at DESC LIMIT ?").bind(limit);
+          query = env.DB.prepare(sql + " WHERE t.archived_at IS NULL ORDER BY t.created_at DESC LIMIT ?").bind(limit);
         } else if (employee.role === "MANAGER") {
-          query = env.DB.prepare(sql + " WHERE t.department_id=? ORDER BY t.created_at DESC LIMIT ?").bind(employee.department_id, limit);
+          query = env.DB.prepare(sql + " WHERE t.archived_at IS NULL AND t.department_id=? ORDER BY t.created_at DESC LIMIT ?").bind(employee.department_id, limit);
         } else {
-          query = env.DB.prepare(sql + " WHERE (EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?) ORDER BY t.created_at DESC LIMIT ?").bind(employee.id, employee.id, limit);
+          query = env.DB.prepare(sql + " WHERE t.archived_at IS NULL AND (EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?) ORDER BY t.created_at DESC LIMIT ?").bind(employee.id, employee.id, limit);
         }
         const result = await query.all();
         return withCors(json({ data: result.results }), env);
@@ -446,6 +446,13 @@ export default {
         let oldValue = "";
         let newValue = "";
         let reason = String(body.reason || body.comment || "").trim();
+        if (action === "ARCHIVE") {
+          const canArchive = actor.role === "OWNER" || (actor.role === "MANAGER" && actor.department_id === task.department_id && task.created_by === actor.id);
+          if (!canArchive) return withCors(json({error:"Only the Owner or the manager who created this task can remove it from the active register."},403),env);
+          await env.DB.prepare("UPDATE tasks SET archived_at=?,archived_by=?,updated_at=? WHERE id=? AND archived_at IS NULL").bind(now,actor.id,now,taskId).run();
+          await env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) VALUES (?,?,?,'TASK_ARCHIVED','ARCHIVED','Removed from active task register')").bind(crypto.randomUUID(),taskId,actor.id).run();
+          return withCors(json({ok:true}),env);
+        }
         if (action === "COMMENT") {
           if (!reason || reason.length > 2000) return withCors(json({ error: "Enter a progress remark (up to 2,000 characters)." }, 400), env);
           eventType = "PROGRESS_REMARK"; oldValue = task.status; newValue = reason; reason = "";
