@@ -4,7 +4,7 @@ import { Activity, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Clock3, 
 import OperationsExtensions from "./OperationsExtensions";
 
 type Employee = { id: string; fullName: string; email: string; role: string; departmentId: string | null };
-type Task = { id: string; title: string; description?: string | null; category: string; department_id: string; assignee_id: string; assignee_names?: string; department_name?: string; status: string; priority: string; due_date: string | null };
+type Task = { id: string; title: string; description?: string | null; category: string; department_id: string; assignee_id: string; assignee_names?: string; department_name?: string; created_by?: string; status: string; priority: string; due_date: string | null };
 
 const API = "";
 
@@ -397,6 +397,7 @@ export default function App() {
 
   const completed = tasks.filter(t => t.status === "COMPLETED").length;
   const inProgress = tasks.filter(t => t.status === "IN_PROGRESS").length;
+  const underReview = tasks.filter(t => t.status === "UNDER_REVIEW").length;
   const open = tasks.filter(t => !["COMPLETED", "CANCELLED"].includes(t.status)).length;
   const filteredTasks = tasks.filter(t => taskFilter === "ALL" || (taskFilter === "OPEN" ? !["COMPLETED","CANCELLED"].includes(t.status) : t.status === taskFilter));
 
@@ -424,6 +425,7 @@ export default function App() {
         <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("OPEN");setActiveView("tasks");}}><span className="metric-icon"><ClipboardList size={18}/></span><span>Open tasks</span><strong>{open}</strong><small>View active tasks</small></article>
         <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("COMPLETED");setActiveView("tasks");}}><span className="metric-icon green"><CheckCircle2 size={18}/></span><span>Completed</span><strong>{completed}</strong><small>View completed tasks</small></article>
         <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("IN_PROGRESS");setActiveView("tasks");}}><span className="metric-icon amber"><Clock3 size={18}/></span><span>In progress</span><strong>{inProgress}</strong><small>View in-progress tasks</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("UNDER_REVIEW");setActiveView("tasks");}}><span className="metric-icon violet"><ShieldCheck size={18}/></span><span>Awaiting approval</span><strong>{underReview}</strong><small>View tasks under review</small></article>
         <article className="metric-card"><span className="metric-icon violet"><ShieldCheck size={18}/></span><span>Your access</span><strong className="access-value">{employee.role}</strong><small>Authenticated account</small></article>
       </section>
       <section className="content-card">
@@ -515,7 +517,7 @@ export default function App() {
           <div className="task-actions" onClick={e=>e.stopPropagation()}>
             {task.status !== "COMPLETED" && task.status !== "CANCELLED" && task.status !== "UNDER_REVIEW" && <label className="task-status-control">Update status<select aria-label={"Update status for "+task.title} value={task.status} onChange={e=>{const nextStatus=e.target.value;if(nextStatus===task.status)return;openTextDialog("Update task status","Selected status: "+nextStatus.replaceAll("_"," ")+". Add a progress remark explaining this update.",async(remark,cancelReason)=>{await updateTask(task.id,"STATUS",{status:nextStatus,comment:remark,reason:cancelReason||""});},{kind:"status",status:nextStatus});}}><option value="ASSIGNED">Assigned</option><option value="IN_PROGRESS">In progress</option><option value="ON_HOLD">On hold</option><option value="CANCELLED">Cancelled</option></select></label>}
             {["IN_PROGRESS","REWORK_REQUIRED","ON_HOLD"].includes(task.status) && <button onClick={() => openTextDialog("Submit task for review","Add a progress remark describing the work completed before submitting it for review.",async remark=>{await updateTask(task.id,"SUBMIT_REVIEW",{comment:remark});},{kind:"status",status:"UNDER_REVIEW"})}>Submit for review</button>}
-            {task.status === "UNDER_REVIEW" && ["OWNER","MD","MANAGER"].includes(employee.role) && <><button onClick={() => openTextDialog("Approve task","Add a final progress remark before approving this task as completed.",async remark=>{await updateTask(task.id,"APPROVE",{comment:remark});},{kind:"status",status:"COMPLETED"})}>Approve</button><button onClick={() => openTextDialog("Request rework","Describe the corrections required. This remark will be saved in the activity history.",async reason=>{await updateTask(task.id,"REWORK",{reason});})}>Request rework</button></>}
+            {task.status === "UNDER_REVIEW" && (["OWNER","MD"].includes(employee.role) || (employee.role === "MANAGER" && task.created_by === employee.id)) && <><button onClick={() => openTextDialog("Approve task","Add a final progress remark before approving this task as completed.",async remark=>{await updateTask(task.id,"APPROVE",{comment:remark});},{kind:"status",status:"COMPLETED"})}>Approve</button><button onClick={() => openTextDialog("Request rework","Describe the corrections required. This remark will be saved in the activity history.",async reason=>{await updateTask(task.id,"REWORK",{reason});})}>Request rework</button></>}
             {task.status !== "COMPLETED" && task.status !== "CANCELLED" && <button onClick={() => addTaskRemark(task.id)}>Add progress remark</button>}
             {["OWNER","MD","MANAGER"].includes(employee.role) && task.status !== "COMPLETED" && task.status !== "CANCELLED" && <button onClick={() => openTextDialog("Change task deadline","Select the new deadline and provide a reason for the change.",async(dueDate,reason)=>{if(!reason)throw new Error("A reason is required.");await updateTask(task.id,"CHANGE_DEADLINE",{dueDate,reason});},{kind:"deadline",value:task.due_date || ""})}>Change deadline</button>}
             <button onClick={() => void showTaskActivity(task)}>View activity</button>
