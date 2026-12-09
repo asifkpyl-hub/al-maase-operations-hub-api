@@ -370,13 +370,18 @@ export default {
         let sql = `SELECT t.id,t.title,t.description,t.category,t.department_id,t.assignee_id,t.status,t.priority,t.original_due_date,t.due_date,t.created_by,t.approved_by,t.approved_at,t.completed_at,t.created_at,t.updated_at,d.name AS department_name,
           (SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id) AS assignee_names
           FROM tasks t JOIN departments d ON d.id=t.department_id`;
+        // Keep the task register compatible with production databases until the additive
+        // archive migration is applied. Never hide existing tasks because a column is absent.
+        const taskColumns = await env.DB.prepare("PRAGMA table_info(tasks)").all<any>();
+        const hasArchiveColumn = (taskColumns.results || []).some((column:any) => column.name === "archived_at");
+        const activeOnly = hasArchiveColumn ? "t.archived_at IS NULL AND " : "";
         let query = env.DB.prepare(sql);
         if (["OWNER","MD"].includes(employee.role)) {
-          query = env.DB.prepare(sql + " WHERE t.archived_at IS NULL ORDER BY t.created_at DESC LIMIT ?").bind(limit);
+          query = env.DB.prepare(sql + " WHERE " + (hasArchiveColumn ? "t.archived_at IS NULL " : "1=1 ") + "ORDER BY t.created_at DESC LIMIT ?").bind(limit);
         } else if (employee.role === "MANAGER") {
-          query = env.DB.prepare(sql + " WHERE t.archived_at IS NULL AND t.department_id=? ORDER BY t.created_at DESC LIMIT ?").bind(employee.department_id, limit);
+          query = env.DB.prepare(sql + " WHERE " + activeOnly + "t.department_id=? ORDER BY t.created_at DESC LIMIT ?").bind(employee.department_id, limit);
         } else {
-          query = env.DB.prepare(sql + " WHERE t.archived_at IS NULL AND (EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?) ORDER BY t.created_at DESC LIMIT ?").bind(employee.id, employee.id, limit);
+          query = env.DB.prepare(sql + " WHERE " + activeOnly + "(EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?) ORDER BY t.created_at DESC LIMIT ?").bind(employee.id, employee.id, limit);
         }
         const result = await query.all();
         return withCors(json({ data: result.results }), env);
@@ -405,14 +410,27 @@ export default {
         if (people.results.length !== assigneeIds.length || people.results.some((p:any) => !p.is_active || p.department_id !== departmentId)) return withCors(json({ error: "Every assignee must be an active employee in the selected department." }, 400), env);
         const id = "tsk_" + crypto.randomUUID();
         const now = new Date().toISOString();
+        // Core task data is committed independently of optional notification infrastructure.
+        // A missing notification migration must never roll back a valid task creation.
         const statements = [
           env.DB.prepare("INSERT INTO tasks (id,title,description,category,department_id,created_by,assignee_id,status,priority,original_due_date,due_date,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'ASSIGNED',?,?,?,?,?)").bind(id,title,description || null,category,departmentId,actor.id,assigneeIds[0],priority,dueDate,dueDate,now,now),
           ...assigneeIds.map((personId:string) => env.DB.prepare("INSERT INTO task_assignees (task_id,employee_id,assigned_by) VALUES (?,?,?)").bind(id,personId,actor.id)),
-          ...assigneeIds.map((personId:string) => env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'TASK_ASSIGNED',?,?,?)").bind(crypto.randomUUID(),personId,id,"New task assigned: "+title,"You have been assigned a task due "+(dueDate||"date not set")+".","ASSIGNED:"+id+":"+personId)),
           env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) VALUES (?,?,?,'TASK_CREATED',?,?)").bind(crypto.randomUUID(),id,actor.id,title,"Task created"),
           env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value) VALUES (?,?,?,'ASSIGNEES_SET',?)").bind(crypto.randomUUID(),id,actor.id,assigneeIds.join(","))
         ];
         await env.DB.batch(statements);
+        // Notifications are best-effort and never block the task register.
+        try {
+          const notificationTable = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_notifications'").first<any>();
+          if (notificationTable) {
+            await env.DB.batch(assigneeIds.map((personId:string) =>
+              env.DB.prepare("INSERT OR IGNORE INTO app_notifications (id,employee_id,task_id,notification_type,title,message,dedupe_key) VALUES (?,?,?,'TASK_ASSIGNED',?,?,?)")
+                .bind(crypto.randomUUID(),personId,id,"New task assigned: "+title,"You have been assigned a task due "+(dueDate||"date not set")+".","ASSIGNED:"+id+":"+personId)
+            ));
+          }
+        } catch (notificationError) {
+          console.error("Task saved, but assignment notification could not be recorded.", notificationError);
+        }
         return withCors(json({ ok:true, id }, 201), env);
       }
 
@@ -449,6 +467,10 @@ export default {
         if (action === "ARCHIVE") {
           const canArchive = actor.role === "OWNER" || (actor.role === "MANAGER" && actor.department_id === task.department_id && task.created_by === actor.id);
           if (!canArchive) return withCors(json({error:"Only the Owner or the manager who created this task can remove it from the active register."},403),env);
+          const archiveColumns = await env.DB.prepare("PRAGMA table_info(tasks)").all<any>();
+          if (!(archiveColumns.results || []).some((column:any) => column.name === "archived_at") || !(archiveColumns.results || []).some((column:any) => column.name === "archived_by")) {
+            return withCors(json({error:"Task archiving is temporarily unavailable until the reviewed database migration is applied. No task data was changed."},503),env);
+          }
           await env.DB.prepare("UPDATE tasks SET archived_at=?,archived_by=?,updated_at=? WHERE id=? AND archived_at IS NULL").bind(now,actor.id,now,taskId).run();
           await env.DB.prepare("INSERT INTO task_activity (id,task_id,actor_id,event_type,new_value,reason) VALUES (?,?,?,'TASK_ARCHIVED','ARCHIVED','Removed from active task register')").bind(crypto.randomUUID(),taskId,actor.id).run();
           return withCors(json({ok:true}),env);
