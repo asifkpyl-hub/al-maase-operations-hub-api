@@ -1,5 +1,6 @@
 export interface Env {
   DB: D1Database;
+  LIVE_UPDATES: DurableObjectNamespace;
   ALLOWED_ORIGIN?: string;
   BOOTSTRAP_SECRET?: string;
   GOOGLE_SERVICE_ACCOUNT_JSON?: string;
@@ -24,6 +25,13 @@ export default {
     if (request.method === "OPTIONS") return new Response(null, { headers: corsHeaders(env) });
 
     try {
+      if (url.pathname === "/api/live" && request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+        const employee = await authenticatedEmployee(request, env);
+        if (!employee) return withCors(json({ error: "Authentication required." }, 401), env);
+        const id = env.LIVE_UPDATES.idFromName("al-maase-live-v1");
+        return env.LIVE_UPDATES.get(id).fetch(new Request("https://live.internal/connect", { headers: { Upgrade: "websocket" } }));
+      }
+
       if (url.pathname === "/api/health" && request.method === "GET") {
         return withCors(json({ ok: true, service: "al-maase-operations-hub-api" }), env);
       }
@@ -724,4 +732,51 @@ function withCors(response: Response, env: Env): Response {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(corsHeaders(env))) headers.set(key, value);
   return new Response(response.body, { status: response.status, headers });
+}
+
+
+/** Shared live invalidation channel. The Durable Object compares compact D1 fingerprints and broadcasts after persisted data changes. */
+export class LiveUpdates {
+  private state: DurableObjectState;
+  private env: Env;
+  constructor(state: DurableObjectState, env: Env) { this.state = state; this.env = env; }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response("WebSocket required", { status: 426 });
+    const pair = new WebSocketPair();
+    this.state.acceptWebSocket(pair[1]);
+    if (await this.state.storage.get("fingerprint") === undefined) await this.state.storage.put("fingerprint", await this.getFingerprint());
+    await this.scheduleNextCheck();
+    return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit & { webSocket: WebSocket });
+  }
+
+  async alarm(): Promise<void> {
+    try {
+      const next = await this.getFingerprint();
+      const previous = await this.state.storage.get<string>("fingerprint");
+      if (previous !== undefined && previous !== next) {
+        const payload = JSON.stringify({ type: "invalidate", at: Date.now() });
+        for (const socket of this.state.getWebSockets()) { try { socket.send(payload); } catch { /* Closed sockets are discarded by the runtime. */ } }
+      }
+      await this.state.storage.put("fingerprint", next);
+    } catch (error) { console.error("Live update fingerprint failed", error); }
+    finally { if (this.state.getWebSockets().length) await this.scheduleNextCheck(); }
+  }
+
+  private async scheduleNextCheck(): Promise<void> { await this.state.storage.setAlarm(Date.now() + 2000); }
+
+  private async getFingerprint(): Promise<string> {
+    const tables = await this.env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name").all<{ name: string }>();
+    const parts: string[] = [];
+    for (const row of tables.results || []) {
+      const table = String(row.name).replace(/"/g, '""');
+      const columns = await this.env.DB.prepare('PRAGMA table_info("' + table + '")').all<{ name: string }>();
+      const names = new Set((columns.results || []).map(column => column.name));
+      const stamps = ["updated_at", "created_at", "read_at", "completed_at", "started_at", "applied_at"].filter(name => names.has(name));
+      const projection = ["COUNT(*) AS row_count", ...stamps.map((name, index) => 'MAX("' + name + '") AS stamp_' + index)].join(",");
+      const data = await this.env.DB.prepare('SELECT ' + projection + ' FROM "' + table + '"').first<Record<string, unknown>>();
+      parts.push(row.name + ":" + JSON.stringify(data || {}));
+    }
+    return parts.join("|");
+  }
 }

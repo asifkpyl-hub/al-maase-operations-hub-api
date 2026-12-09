@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bell, CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 
-type Props = { employee: { id:string; fullName:string; role:string; departmentId:string|null }; onUnreadCountChange?: (count:number)=>void };
+type Props = { employee: { id:string; fullName:string; role:string; departmentId:string|null }; onUnreadCountChange?: (count:number)=>void; liveRevision?:number };
 type Row = Record<string, any>;
 async function api(path:string,method="GET",body?:any){
   const response=await fetch(path,{method,credentials:"same-origin",headers:body?{"content-type":"application/json"}:undefined,body:body?JSON.stringify(body):undefined});
@@ -12,7 +12,7 @@ async function api(path:string,method="GET",body?:any){
 const card:React.CSSProperties={border:"1px solid #e1ebe4",borderRadius:12,padding:16,background:"#fff",marginTop:14};
 const field:React.CSSProperties={border:"1px solid #d9e6dd",borderRadius:8,padding:"9px 11px",background:"#fff",color:"#204b38",font:"inherit",minWidth:0};
 
-export default function OperationsExtensions({employee,onUnreadCountChange}:Props){
+export default function OperationsExtensions({employee,onUnreadCountChange,liveRevision=0}:Props){
   const [tab,setTab]=useState<"notifications"|"calendar">("notifications");
   const [notifications,setNotifications]=useState<Row[]>([]);
   const [tasks,setTasks]=useState<Row[]>([]);
@@ -38,7 +38,7 @@ export default function OperationsExtensions({employee,onUnreadCountChange}:Prop
     }catch(error){setNotice(error instanceof Error?error.message:"Unable to load data.");}
     finally{setBusy(false);}
   }
-  useEffect(()=>{void load();},[tab,month]);
+  useEffect(()=>{void load();},[tab,month,liveRevision]);
   async function markRead(id:string){
     try{
       await api("/api/extensions/notifications/read","POST",{id});
