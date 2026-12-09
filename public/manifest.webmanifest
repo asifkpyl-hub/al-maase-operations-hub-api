@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "Al Maase Operations Hub",
+  "short_name": "Al Maase Hub",
+  "description": "AL MAASE internal operations and task management hub",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f7f5",
+  "theme_color": "#10372d",
+  "icons": [
+    {
+      "src": "/icons/al-maase.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
