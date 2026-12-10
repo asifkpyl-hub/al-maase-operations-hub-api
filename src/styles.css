@@ -402,3 +402,5 @@
   .mobile-profile-button{padding-right:7px;gap:5px}
   .mobile-profile-name{max-width:52px}
 }
+
+.remove-employee-button{display:inline-flex;align-items:center;justify-content:center;min-height:34px;padding:7px 12px;border:1px solid #efc7c3;border-radius:8px;background:#fff7f6;color:#a8322b;font-size:12px;font-weight:700;white-space:nowrap;cursor:pointer}.remove-employee-button:hover:not(:disabled){background:#feecea;border-color:#dfaaa5}.remove-employee-button:disabled{opacity:.55;cursor:not-allowed}
