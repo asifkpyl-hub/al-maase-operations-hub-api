@@ -371,3 +371,34 @@
 .task-detail-grid small{font-size:10px;color:#7a8d81;text-transform:uppercase;letter-spacing:.5px}
 .task-detail-grid strong{font-size:12px;color:#234c38;overflow-wrap:anywhere}
 @media(max-width:600px){.task-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+/* Account profile menus: desktop sidebar and mobile page header */
+.header-account{display:flex;align-items:center;gap:12px;position:relative}
+.sidebar-bottom{position:relative}
+.sidebar-profile-trigger{display:flex;align-items:center;gap:10px;width:100%;min-width:0;padding:0;border:0;background:transparent;text-align:left;color:inherit;cursor:pointer}
+.sidebar-profile-trigger .profile-text{flex:1}
+.profile-chevron{font-size:17px;line-height:1;color:#c5d9cd;padding:0 5px}
+.profile-menu{position:absolute;z-index:1200;min-width:190px;padding:10px;background:#fff;border:1px solid #dce8df;border-radius:12px;box-shadow:0 12px 32px rgba(10,38,29,.2);color:#244638}
+.profile-menu-heading{display:block;padding:5px 8px 3px;font-size:10px;font-weight:800;letter-spacing:1px;color:#819488}
+.profile-menu-role{display:block;padding:0 8px 8px;font-size:11px;color:#71877a}
+.profile-menu button{display:flex;align-items:center;gap:9px;width:100%;padding:10px 9px;border:0;border-radius:8px;background:#f4f8f5;color:#214a39;font-size:12px;font-weight:700;text-align:left;cursor:pointer}
+.profile-menu button:hover{background:#e8f1eb}
+.sidebar-profile-menu{left:0;bottom:calc(100% + 9px)}
+.mobile-profile-wrap,.mobile-profile-button{display:none}
+@media(max-width:760px){
+  .sidebar-bottom{display:none!important}
+  .main-header{align-items:flex-start;position:relative;padding-right:0}
+  .main-header>div:first-child{min-width:0;padding-right:8px}
+  .header-account{margin-left:auto;flex:0 0 auto}
+  .header-account>.role-chip{display:none}
+  .mobile-profile-wrap{display:block;position:relative}
+  .mobile-profile-button{display:flex;align-items:center;gap:7px;min-height:44px;padding:4px 9px 4px 5px;border:1px solid #dce8df;border-radius:24px;background:#fff;color:#244638;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 2px 7px rgba(20,60,43,.06)}
+  .mobile-profile-button .avatar{width:32px;height:32px;font-size:12px}
+  .mobile-profile-name{max-width:76px;overflow:hidden;text-overflow:ellipsis}
+  .mobile-profile-menu{right:0;top:calc(100% + 8px);bottom:auto}
+}
+@media(max-width:380px){
+  .mobile-profile-button{padding-right:7px;gap:5px}
+  .mobile-profile-name{max-width:52px}
+}
