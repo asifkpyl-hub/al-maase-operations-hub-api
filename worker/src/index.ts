@@ -301,6 +301,24 @@ export default {
         return withCors(json({ ok: true, employee: { id, fullName, email, role, departmentId } }, 201), env);
       }
 
+      const deactivateEmployeeMatch = url.pathname.match(/^\/api\/employees\/([^/]+)\/deactivate$/);
+      if (deactivateEmployeeMatch && request.method === "POST") {
+        const actor = await authenticatedEmployee(request, env);
+        if (!actor) return withCors(json({ error: "Authentication required." }, 401), env);
+        if (!["OWNER", "MD"].includes(actor.role)) return withCors(json({ error: "Only an Owner or MD administrator can remove employee accounts." }, 403), env);
+        const employeeId = decodeURIComponent(deactivateEmployeeMatch[1]);
+        if (employeeId === actor.id) return withCors(json({ error: "You cannot remove your own account." }, 400), env);
+        const target = await env.DB.prepare("SELECT id,full_name,role,is_active FROM employees WHERE id=?").bind(employeeId).first<any>();
+        if (!target) return withCors(json({ error: "Employee account was not found." }, 404), env);
+        if (target.role === "OWNER") return withCors(json({ error: "Owner accounts are protected and cannot be removed from the employee register." }, 403), env);
+        if (!target.is_active) return withCors(json({ ok: true, alreadyInactive: true }), env);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE employees SET is_active=0 WHERE id=? AND is_active=1").bind(employeeId),
+          env.DB.prepare("DELETE FROM auth_sessions WHERE employee_id=?").bind(employeeId)
+        ]);
+        return withCors(json({ ok: true, employee: { id: target.id, fullName: target.full_name }, retainedHistory: true }), env);
+      }
+
       const resetPasswordMatch = url.pathname.match(/^\/api\/employees\/([^/]+)\/reset-password$/);
       if (resetPasswordMatch && request.method === "POST") {
         const actor = await authenticatedEmployee(request, env);
