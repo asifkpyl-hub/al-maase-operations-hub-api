@@ -4,7 +4,7 @@ import { Activity, ArrowRight, CheckCircle2, CircleHelp, ClipboardList, Clock3, 
 import OperationsExtensions from "./OperationsExtensions";
 
 type Employee = { id: string; fullName: string; email: string; role: string; departmentId: string | null };
-type Task = { id: string; title: string; description?: string | null; category: string; department_id: string; assignee_id: string; assignee_names?: string; department_name?: string; created_by?: string; status: string; priority: string; due_date: string | null };
+type Task = { id: string; title: string; description?: string | null; category: string; department_id: string; assignee_id: string; assignee_ids?: string; assignee_names?: string; department_name?: string; created_by?: string; status: string; priority: string; due_date: string | null };
 
 const API = "";
 
@@ -51,6 +51,8 @@ export default function App() {
   const [taskDueDate, setTaskDueDate] = useState("");
   const [savingTask, setSavingTask] = useState(false);
   const [taskFilter, setTaskFilter] = useState("ALL");
+  const [taskDepartmentFilter, setTaskDepartmentFilter] = useState("ALL");
+  const [taskEmployeeFilter, setTaskEmployeeFilter] = useState("ALL");
   const [analytics, setAnalytics] = useState<any>(null);
   const [reportRows, setReportRows] = useState<any[]>([]);
   const [reportActivityRows, setReportActivityRows] = useState<any[]>([]);
@@ -422,7 +424,25 @@ export default function App() {
   const inProgress = tasks.filter(t => t.status === "IN_PROGRESS").length;
   const underReview = tasks.filter(t => t.status === "UNDER_REVIEW").length;
   const open = tasks.filter(t => !["COMPLETED", "CANCELLED"].includes(t.status)).length;
-  const filteredTasks = tasks.filter(t => taskFilter === "ALL" || (taskFilter === "OPEN" ? !["COMPLETED","CANCELLED"].includes(t.status) : t.status === taskFilter));
+  const today = new Date();
+  const todayKey = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+  const isOverdueTask = (task: Task) => Boolean(task.due_date && task.due_date < todayKey && !["COMPLETED", "CANCELLED"].includes(task.status));
+  const onHold = tasks.filter(t => t.status === "ON_HOLD").length;
+  const overdue = tasks.filter(isOverdueTask).length;
+  const visibleTaskDepartments = departments.filter(d => tasks.some(t => t.department_id === d.id));
+  const visibleTaskEmployees = employee.role === "EXECUTIVE"
+    ? [{ id: employee.id, full_name: employee.fullName, department_id: employee.departmentId }]
+    : managedEmployees.filter(p =>
+        (taskDepartmentFilter === "ALL" || p.department_id === taskDepartmentFilter) &&
+        tasks.some(t => t.assignee_id === p.id || (t.assignee_ids || "").split(",").includes(p.id))
+      );
+  const filteredTasks = tasks.filter(t =>
+    (taskFilter === "ALL" ||
+      (taskFilter === "OPEN" ? !["COMPLETED", "CANCELLED"].includes(t.status) :
+      taskFilter === "OVERDUE" ? isOverdueTask(t) : t.status === taskFilter)) &&
+    (taskDepartmentFilter === "ALL" || t.department_id === taskDepartmentFilter) &&
+    (taskEmployeeFilter === "ALL" || t.assignee_id === taskEmployeeFilter || (t.assignee_ids || "").split(",").includes(taskEmployeeFilter))
+  );
 
   return <div className="app-shell">
     <aside className="app-sidebar">
@@ -445,10 +465,12 @@ export default function App() {
       {activeView === "overview" ? <>
       <section className="welcome-card"><div><span className="overline light">COMPANY WORKSPACE</span><h2>Your work, clearly in view.</h2><p>One place to manage responsibilities, priorities and delivery.</p></div><div className="welcome-art"><Activity size={38}/></div></section>
       <section className="metric-grid">
-        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("OPEN");setActiveView("tasks");}}><span className="metric-icon"><ClipboardList size={18}/></span><span>Open tasks</span><strong>{open}</strong><small>View active tasks</small></article>
-        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("COMPLETED");setActiveView("tasks");}}><span className="metric-icon green"><CheckCircle2 size={18}/></span><span>Completed</span><strong>{completed}</strong><small>View completed tasks</small></article>
-        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("IN_PROGRESS");setActiveView("tasks");}}><span className="metric-icon amber"><Clock3 size={18}/></span><span>In progress</span><strong>{inProgress}</strong><small>View in-progress tasks</small></article>
-        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("UNDER_REVIEW");setActiveView("tasks");}}><span className="metric-icon violet"><ShieldCheck size={18}/></span><span>Awaiting approval</span><strong>{underReview}</strong><small>View tasks under review</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("OPEN");setTaskDepartmentFilter("ALL");setTaskEmployeeFilter("ALL");setActiveView("tasks");}}><span className="metric-icon"><ClipboardList size={18}/></span><span>Open tasks</span><strong>{open}</strong><small>View active tasks</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("COMPLETED");setTaskDepartmentFilter("ALL");setTaskEmployeeFilter("ALL");setActiveView("tasks");}}><span className="metric-icon green"><CheckCircle2 size={18}/></span><span>Completed</span><strong>{completed}</strong><small>View completed tasks</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("IN_PROGRESS");setTaskDepartmentFilter("ALL");setTaskEmployeeFilter("ALL");setActiveView("tasks");}}><span className="metric-icon amber"><Clock3 size={18}/></span><span>In progress</span><strong>{inProgress}</strong><small>View in-progress tasks</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("UNDER_REVIEW");setTaskDepartmentFilter("ALL");setTaskEmployeeFilter("ALL");setActiveView("tasks");}}><span className="metric-icon violet"><ShieldCheck size={18}/></span><span>Awaiting approval</span><strong>{underReview}</strong><small>View tasks under review</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("ON_HOLD");setTaskDepartmentFilter("ALL");setTaskEmployeeFilter("ALL");setActiveView("tasks");}}><span className="metric-icon violet"><Timer size={18}/></span><span>On hold</span><strong>{onHold}</strong><small>View tasks currently on hold</small></article>
+        <article className="metric-card status-tile" role="button" tabIndex={0} onClick={()=>{setTaskFilter("OVERDUE");setTaskDepartmentFilter("ALL");setTaskEmployeeFilter("ALL");setActiveView("tasks");}}><span className="metric-icon red"><AlertTriangle size={18}/></span><span>Overdue</span><strong>{overdue}</strong><small>View active tasks past deadline</small></article>
         <article className="metric-card"><span className="metric-icon violet"><ShieldCheck size={18}/></span><span>Your access</span><strong className="access-value">{employee.role}</strong><small>Authenticated account</small></article>
       </section>
       <section className="content-card">
@@ -533,7 +555,11 @@ export default function App() {
           <div className="assignee-picker"><strong>Assign to team members</strong>{managedEmployees.filter(p => p.is_active && p.department_id === (taskDepartment || (employee.role === "MANAGER" ? employee.departmentId : "")) && p.role !== "OWNER").map(person => <label className="assignee-option" key={person.id}><input type="checkbox" checked={taskAssignees.includes(person.id)} onChange={e => setTaskAssignees(current => e.target.checked ? [...current,person.id] : current.filter(id => id !== person.id))}/>{person.full_name} <small>{person.role}</small></label>)}</div>
           <button className="primary-action" type="submit" disabled={savingTask || !taskAssignees.length}>{savingTask ? "Creating…" : "Create and assign"}</button>
         </form>}
-        <div className="task-toolbar"><label>Filter status<select value={taskFilter} onChange={e => setTaskFilter(e.target.value)}><option value="ALL">All tasks</option><option value="OPEN">Open tasks</option>{["ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v => <option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label></div>
+        <div className="task-toolbar task-register-filters">
+          <label>Filter status<select value={taskFilter} onChange={e => setTaskFilter(e.target.value)}><option value="ALL">All tasks</option><option value="OPEN">Open tasks</option><option value="OVERDUE">Overdue</option>{["ASSIGNED","IN_PROGRESS","ON_HOLD","UNDER_REVIEW","REWORK_REQUIRED","COMPLETED","CANCELLED"].map(v => <option key={v} value={v}>{v.replaceAll("_"," ")}</option>)}</select></label>
+          <label>Department<select value={taskDepartmentFilter} onChange={e => { setTaskDepartmentFilter(e.target.value); setTaskEmployeeFilter("ALL"); }}><option value="ALL">All departments</option>{visibleTaskDepartments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          <label>Employee<select value={taskEmployeeFilter} onChange={e => setTaskEmployeeFilter(e.target.value)}><option value="ALL">All employees</option>{visibleTaskEmployees.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></label>
+        </div>
         {filteredTasks.length ? <div className="task-list">{filteredTasks.map(task => <article className="task-card clickable-task" key={task.id} onClick={() => openTaskDetails(task)}>
           <div className="task-row"><div className="task-title"><strong>{task.title}</strong><span>{task.category.replaceAll("_"," ")} · {task.department_name || ""}</span></div><span className={"status-pill " + task.status.toLowerCase()}>{task.status.replaceAll("_"," ")}</span><span className="task-date">{task.due_date || "No deadline"}</span></div>
           <p className="task-assignees">Assigned: {task.assignee_names || task.assignee_id}</p>
