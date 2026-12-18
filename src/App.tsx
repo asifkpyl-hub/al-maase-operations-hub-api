@@ -430,10 +430,12 @@ export default function App() {
   const onHold = tasks.filter(t => t.status === "ON_HOLD").length;
   const overdue = tasks.filter(isOverdueTask).length;
   const visibleTaskDepartments = departments.filter(d => tasks.some(t => t.department_id === d.id));
-  const visibleTaskEmployees = managedEmployees.filter(p =>
-    (taskDepartmentFilter === "ALL" || p.department_id === taskDepartmentFilter) &&
-    tasks.some(t => t.assignee_id === p.id || (t.assignee_ids || "").split(",").includes(p.id))
-  );
+  const visibleTaskEmployees = employee.role === "EXECUTIVE"
+    ? [{ id: employee.id, full_name: employee.fullName, department_id: employee.departmentId }]
+    : managedEmployees.filter(p =>
+        (taskDepartmentFilter === "ALL" || p.department_id === taskDepartmentFilter) &&
+        tasks.some(t => t.assignee_id === p.id || (t.assignee_ids || "").split(",").includes(p.id))
+      );
   const filteredTasks = tasks.filter(t =>
     (taskFilter === "ALL" ||
       (taskFilter === "OPEN" ? !["COMPLETED", "CANCELLED"].includes(t.status) :
