@@ -206,7 +206,8 @@ export default {
         const scopeClause = actor.role === "MANAGER" ? "t.department_id=?" : actor.role === "EXECUTIVE" ? "(EXISTS (SELECT 1 FROM task_assignees ta WHERE ta.task_id=t.id AND ta.employee_id=?) OR t.assignee_id=?)" : "1=1";
         const scopeValues = actor.role === "MANAGER" ? [actor.department_id] : actor.role === "EXECUTIVE" ? [actor.id,actor.id] : [];
         const taskRows = await env.DB.prepare(`SELECT t.id,t.title,t.status,t.priority,t.due_date,t.created_at,t.completed_at,t.original_due_date,t.department_id,d.name AS department_name,t.assignee_id,
-          (SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id) AS assignee_names
+          (SELECT GROUP_CONCAT(e.full_name, ', ') FROM task_assignees ta JOIN employees e ON e.id=ta.employee_id WHERE ta.task_id=t.id) AS assignee_names,
+          (SELECT GROUP_CONCAT(ta.employee_id, ',') FROM task_assignees ta WHERE ta.task_id=t.id) AS assignee_ids
           FROM tasks t JOIN departments d ON d.id=t.department_id WHERE ${scopeClause} ORDER BY t.created_at DESC LIMIT 2000`).bind(...scopeValues).all<any>();
         const rows = taskRows.results || [];
         const today = new Date().toISOString().slice(0,10);
